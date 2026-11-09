@@ -17,7 +17,7 @@ TerraByte is an end-to-end digital agricultural equipment repair operating syste
   - **Hosting & Serverless**: Vercel Hobby / Nitro serverless deployment.
   - **AI Diagnostics**: Google Gemini 3.5 Flash-Lite under free-tier quota limits (with strict rate-limit backpressure guards and non-blocking fail-open execution).
   - **Routing & Maps**: Free, unauthenticated Open Source Routing Machine (OSRM) driving route calculations.
-- **VCS & Editor Sync**: Connected to Lovable (`phase-11` branch). Never execute destructive Git history commands (`push --force`, rebase, amend).
+- **VCS & Editor Sync**: Connected to Lovable (active Phase 15 branch: `phase-15`). Never execute destructive Git history commands (`push --force`, rebase, amend).
 - **Security & Authorization**: All data access governed by PostgreSQL Row Level Security (RLS) driven by native Supabase Auth. Clerk is permanently banned.
 - **Source of Truth**: Live Supabase PostgreSQL is the sole source of truth. Mock stores (`tb-store.ts`) serve strictly as offline fallback fixtures.
 - **Farmer Privacy**: Farmers must never access internal depot inventory counts, wholesale costs, or staff audit notes. Exact GPS coordinates are restricted to assigned technicians. Full Aadhaar numbers and document uploads are strictly prohibited.
@@ -32,7 +32,7 @@ TerraByte is an end-to-end digital agricultural equipment repair operating syste
   - **Saoner & Kalmeshwar**: Intensive cotton and soybean cultivation; high demand for 45–55 HP general-purpose tractors, multi-crop seed drills, and power weeders.
   - **Umred & Bhivapur**: Paddy and chili belt; high reliance on puddling equipment, combine harvesters, and high-pressure sprayers.
   - **Hingna, Ramtek, Kamptee, Kuhi, Mouda, Parseoni**: Mixed grain, pulse, and sugarcane farming.
-- **Seasonal Maintenance Windows**:
+- **Seasonal Maintenance Windows** *(Phase 15 crop-calendar exact window boundaries — e.g. `July–September` vs `August` — and `Thresher`/implement taxonomy vs the 5-value `equipment_type` enum remain open product decisions in [`.planning/DECISIONS.md`](DECISIONS.md) `#29`)*:
   - **Pre-Kharif Preparation (May–June)**: Urgent overhaul window for tractors, rotavators, and disc plows prior to monsoon arrival. Machine downtime during this window directly delays sowing.
   - **Mid-Season Operations (July–September)**: Intensive spraying and inter-cultivation; sprayers, tillers, and tractor hydraulic pumps under peak load.
   - **Harvest & Rabi Sowing (October–November)**: Critical peak for combine harvesters, threshers, and transport trolleys. Any breakdown can lead to unharvested crop spoilage.
@@ -51,11 +51,11 @@ TerraByte is an end-to-end digital agricultural equipment repair operating syste
 
 ## Requirements
 
-### Validated & Verified (Shipped in Phases 1–10)
-*Empirically verified with 144 passing automated tests in 1.23s and a 1.15s SSR / 2.51s client production build on 2026-11-04.*
+### Validated & Verified (Shipped in Phases 1–14)
+*Historical closure baseline verified locally against PostgreSQL 17 (`127.0.0.1:54332`) at Phase 14 closure (2026-11-09) with 430 documented passing test assertions across `25` tracked test suites in `tests/` and a clean production build (`1.32s SSR / 3.35s–3.42s client`); not rerun during this documentation-only governance update. Staging verification (`ubqgvhcfmrvnmrbllcom`) is confirmed through Phase 12; Phase 13 & Phase 14 remote staging migrations are queued under proposed Checkpoint S1.*
 
 - ✓ **Clean Full-Stack Architecture**: TanStack Start v1 (React 19) + Vite 8 + Nitro (`vercel` preset) — *Phase 1*
-- ✓ **Domain Database Foundation**: PostgreSQL 17 relational schema with strict Row Level Security (RLS) across 18 tables — *Phase 2*
+- ✓ **Domain Database Foundation**: PostgreSQL 17 relational schema with strict Row Level Security (RLS) across 23 domain tables (`Phases 1–14`) — *Phases 2–14*
 - ✓ **Core Breakdown Intake & Fleet Management**: 2-minute breakdown reporting, symptom selection, voice description via Web Speech API, and tractor fleet tracking — *Phase 3*
 - ✓ **Quotation & Authorization State Machine**: Itemized parts & labour quotes requiring mandatory farmer approval prior to disassembly — *Phase 3*
 - ✓ **Operations Triage & Notifications**: Role-specific dispatch queues, unread tracking, and real-time alerts — *Phase 4*
@@ -74,16 +74,28 @@ TerraByte is an end-to-end digital agricultural equipment repair operating syste
 - ✓ **Parts-Specific Real-Time Notifications**: Role-specific alerts for Service Centre, assigned technician, and farmer with privacy boundaries — *Phase 9.4*
 - ✓ **Profile Security Separation**: Decoupling `public.profiles` from `auth.users.id`, segregating credentials in `public.profile_auth_secrets` with zero admin read access — *Phase 10*
 - ✓ **Visual Defect Diagnostics (Google Gemini AI)**: Multimodal tractor damage assessment via Google Gemini 3.5 Flash-Lite, bounded claim tokens, fail-closed consent, fail-open submission, `<DefectAnnotationCanvas />`, and `<VisualDefectDiagnosticViewer />` — *Phase 11 (Completed & Staging Verified)*
-- ✓ **Multilingual Farmer Experience (English + Hindi + Marathi)**: Trilingual farmer interface (`en` | `hi` | `mr`) with Noto Sans Devanagari typography, compact top nav selector (`EN` / `हिं` / `म`), 208-key parity, canonical voice transcription preservation (Groq Whisper Large V3), responsive 320px–1440px overflow immunity, and verified staging demo reset — *Phase 12 (Completed & Staging Verified)*
+- ✓ **Multilingual Farmer Experience (English + Hindi + Marathi)**: Trilingual farmer interface (`en` | `hi` | `mr`) with Noto Sans Devanagari typography, compact top nav selector (`EN` / `हिं` / `म`), canonical voice transcription preservation (Groq Whisper Large V3), responsive 320px–1440px overflow immunity, and verified staging demo reset — *Phase 12 (Completed & Staging Verified)*
+- ✓ **Technician Trust, Shared Workshops & Accountability**: Independent `repair_facilities`, ownership/manager/technician memberships (`facility_memberships`), in-person physical KYC, admin-verified AI skills, verified ratings (`NULL` default), operational load-test completion gates, offline payment clearance, digital handover & custody receipt — *Phase 13 (Completed Local; Pending Remote Staging Gate)*
+- ✓ **Smart Dispatch & Emergency Response (Closed with Deferred Items)**: Workshop-origin OSRM road routing, Option C Qualification-First ranking, strict Haversine ban, graceful OSRM outage fallback, dual delivery modes (`DOORSTEP` vs `WORKSHOP_DROPOFF`), immobile machinery lock, atomic bay reservation & `RCP-TB-YYYYMMDD-XXXX` receipts, and manual technician dispatch/reassignment — *Phase 14 (Milestones 1–5 Signed Off; `M2-QA-01..04` Deferred to Phase 17 Staging)*
 
-### Active Scope (Phase 13 Next)
-- [ ] **Phase 13: Technician Trust, Shared Workshops & Accountability**: Independent `repair_facilities`, facility ownership vs technician membership separation, in-person physical KYC at Nagpur Service Centre, admin-verified AI skills, and repair-gated verified reviews (null default rating).
+### Active Scope (Phase 15 Next — Discovery Complete, Implementation Pending Approval)
+- [ ] **Phase 15: Preventive Maintenance Intelligence & Offline Field Reliability**:
+  - Proposed 5-milestone structure (awaiting resolution of open product decisions in [`.planning/DECISIONS.md`](DECISIONS.md)):
+    1. Machinery operating-hour tracking & service interval ledger.
+    2. Vidarbha crop advisory calendar, preventive rules engine & automated alerts.
+    3. Preventive service packages & 1-click maintenance booking.
+    4. Structured technician inspection checklists & offline Service Worker read cache.
+    5. Offline optimistic mutation queue & idempotent sync replay.
 
-### Planned Product Scopes (Phases 14–17)
-- **Phase 14: Smart Dispatch & Emergency Response**: Registered workshop-based OSRM road distance and driving ETA matching, strict prohibition of straight-line Haversine, dual delivery modes (Doorstep vs Workshop Drop-off), Immobile machinery lock (`is_immobile = true` -> Doorstep only), and workshop bay capacity limits.
-- **Phase 15: Preventive Maintenance Intelligence & Offline Field Reliability**: Rule-based Vidarbha crop heuristics, Service Worker offline ticket caching, and optimistic workbench mutations.
-- **Phase 16: Frontend UI/UX Improvement & Product Polish**: Public homepage redesign and subsequent trilingual localisation (English, Hindi, Marathi), comprehensive visual design system consistency, multi-role portal polish (Farmer, Technician, Service Centre), mobile (320px–375px)/tablet/desktop responsiveness, touch targets ($\ge 44\text{px}$), Devanagari typography & text expansion resilience, accessible validation, and state polish (loading skeletons, empty/error states).
-- **Phase 17: Master System-Wide QA, Production Migration & Release Gate**: Comprehensive regression suite across all roles, load/stress testing, governed production database migration (`hwdrypkvszwrcraujctw`), backup/recovery strategy, security audit, and final release sign-off.
+### Proposed Delivery Gates & Roadmap Sequence (Post-Phase 15 — Pending Project Owner Approval)
+> [!NOTE]
+> The Checkpoint S1 / Phase 16 / Phase 17 sequencing and Two-Layer Security Governance model below (`ADR-009` and `ADR-010`) are **Proposed / Pending Project Owner Approval** in [`.planning/DECISIONS.md`](DECISIONS.md) and do not represent already-signed-off approvals. Existing Phase 1–14 continuous RLS/DAC security discipline remains active in the interim.
+
+- **Checkpoint S1 (Gate): Pre-Phase 16 Staging Readiness & Functional Exposure Checkpoint** *(Proposed under ADR-009 — Pending Project Owner Approval; strictly separate from Phase 17 and NOT numbered Phase 17A)*: Decoupled DB migration batching on Staging (`ubqgvhcfmrvnmrbllcom`: cumulative Phase 13 + Phase 14 catch-up + approved Phase 15 migrations) gated by four mandatory safety prerequisites — **(1) backup verification** (non-empty, restorable local `pg_dump` + baseline row counts), **(2) pre-execution migration compatibility inspection**, **(3) prepared recovery plan** (restore + reverse-DDL rollback), and **(4) post-migration Phase 13/14 invariant verification** (`check_table_rls()`, facility/KYC/bay/immobile/receipt/dispatch DAC & OCC invariants) — followed by `build:staging` preview deploy, controlled seeded fixtures, full functional UI audit across Farmer/Technician/Service Centre/Admin routes, screenshot capture, and pre-redesign functional bug triage. **Production (`hwdrypkvszwrcraujctw`) remains strictly untouched here and is governed exclusively in Phase 17.**
+- **Phase 16: Complete UI/UX Redesign, Interactive Polish & Responsive Localisation** *(Proposed Sequence — Pending Project Owner Approval under ADR-009)*: Visual & ergonomic redesign grounded in Checkpoint S1 across Farmer Portal, Technician Workbench, Service Centre / Admin Operations (`/admin/*` & `/service-centre` redirect), and Public Homepage (`/`, redesigned then localized EN/HI/MR), navigation simplification, component hierarchy, mobile-first (`320px–375px`+), $\ge 44\text{px}$ touch targets, Devanagari expansion resilience, and UI state polish — with zero backend feature changes or security weakening.
+- **Phase 17: Master QA, Independent Security Audit & Exclusive Production Release** *(Proposed Two-Layer Audit Expansion under ADR-010 — Pending Project Owner Approval)*: Complete multi-role regression suite, offline/concurrency stress tests, Deferred Phase 14 QA items (`M2-QA-01` through `M2-QA-04`), dedicated 13-point Independent Final Security & Privacy Audit (hardening any historical `SECURITY DEFINER` functions strictly via forward migrations, never rewriting already-applied migration history), **provisional** build/performance targets (`< 2.0s` SSR / `< 10.0s` full clean build until repeatable baseline measurements establish final thresholds), exclusive governed production migration (`hwdrypkvszwrcraujctw`) with free-tier `pg_dump` backup & reverse DDL rollback scripts, and release sign-off.
+
+*(Continuous Security Baseline: Existing Phase 1–14 RLS, DAC, `SET search_path = ''`, `current_profile_id()`/`current_user_role()`, and negative cross-role tests continue on every milestone while `ADR-009` and `ADR-010` await formal Project Owner approval.)*
 
 ---
 
@@ -137,6 +149,9 @@ flowchart TD
 | **ADR-007** | Admin Gate for AI Expertise | AI suggests technician brand and skill tags based on repair history; Service Centre admin must explicitly approve tags before public display. | Phase 13 |
 | **ADR-008** | Verified-Only Ratings Engine | Reviews gated strictly by completed `service_history` records. Unrated technicians default to `NULL` (*"New / Unrated"*). No fake 5.00 ratings. | Phase 13 |
 
+> [!NOTE]
+> **Pending Governance Proposals (`ADR-009` & `ADR-010`)**: Proposed governance records `ADR-009` (Checkpoint S1 Staging Exposure Gate) and `ADR-010` (Two-Layer Continuous + Independent Final Security Governance) remain **Proposed / Pending Project Owner Approval** in [`.planning/DECISIONS.md`](DECISIONS.md) and are intentionally excluded from the approved ADR table above.
+
 ---
 
 ## Out of Scope & Deferred Roadmap (Post-Hackathon)
@@ -151,4 +166,4 @@ The following capabilities are deliberately deferred post-hackathon to maintain 
 
 ---
 
-*Last updated: 2026-11-04 — Synchronized with Master Project Architecture & Approved Decisions*
+*Last updated: 2026-11-09 — Reconciled with Phase 14 Closure Baseline (`phase-15` @ `09fd6ce`), Checkpoint S1 Staging Gate, Two-Layer Security Governance & Phase 15 Open Product Decisions*

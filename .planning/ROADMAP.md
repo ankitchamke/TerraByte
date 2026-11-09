@@ -32,9 +32,10 @@ The overarching design objective is to **dramatically compress the time between 
 - [x] **Phase 12: Multilingual Farmer Experience (English + Hindi + Marathi)** — Trilingual farmer interface (English, Hindi, Marathi) with Noto Sans Devanagari typography, language switcher, and Marathi/Hindi/English voice transcription preservation. *(Status: COMPLETED & STAGING VERIFIED)*
 - [x] **Phase 13: Technician Trust, Shared Workshops & Accountability** — Independent `repair_facilities`, workshop ownership vs technician membership separation via `facility_memberships`, in-person physical KYC, admin-verified AI skills, verified repair reviews (null defaults), digital handover & equipment collection. *(Status: COMPLETED — LOCAL INTEGRATION VERIFIED; PENDING REMOTE STAGING GATE — Milestones 1–6 Complete)*
 - [x] **Phase 14: Smart Dispatch & Emergency Response** — Workshop-based OSRM road distance & driving duration matching, strict ban on straight-line Haversine, dual delivery modes (Doorstep vs Workshop Drop-Off), Immobile machinery lock (`is_immobile = true` -> Doorstep only), bay capacity limits, manual technician dispatch & reassignment. *(Status: CLOSED WITH DEFERRED ITEMS — Milestones 1–5 Formally Signed Off; 4 QA Checks Deferred to Phase 17 Staging)*
-- [ ] **Phase 15: Preventive Maintenance Intelligence & Offline Field Reliability** — Rule-based agro-climatic maintenance heuristics (Vidarbha Kharif/Rabi cycles), Service Worker caching, optimistic updates for intermittent rural cellular connectivity. *(Status: PLANNED)*
-- [ ] **Phase 16: Frontend UI/UX Improvement & Product Polish** — Comprehensive frontend visual consistency, public homepage redesign and subsequent trilingual localisation (English, Hindi, Marathi), role portal polish (Farmer, Technician, Service Centre), mobile (320px–375px)/tablet/desktop responsiveness, Devanagari typography & text expansion resilience, touch targets ($\ge 44\text{px}$), accessible forms/validation, and loading/empty/error states. *(Status: PLANNED)*
-- [ ] **Phase 17: Master System-Wide QA, Production Migration & Release Gate** — Multi-role regression suite, load/concurrency stress testing, security audits, governed production database migration rehearsal and execution (`hwdrypkvszwrcraujctw`), free-tier manual backup & reverse DDL rollback procedures, release checklist, zero-warning build sign-off. *(Status: PLANNED)*
+- [ ] **Phase 15: Preventive Maintenance Intelligence & Offline Field Reliability** — Five-milestone proposed scope covering operating-hour tracking ledger, Vidarbha crop advisory calendar & alerts, preventive service packages & 1-click booking, structured technician checklists & offline Service Worker read cache, and IndexedDB optimistic mutation queue & idempotent sync replay. *(Status: PLANNED — Discovery Complete; Implementation Pending Unresolved Product Decisions & Plan Approval)*
+- [ ] **Checkpoint S1 (Gate): Pre-Phase 16 Staging Readiness & Functional Exposure Checkpoint** — Non-numbered operational gate between Phase 15 and Phase 16 *(Proposed under ADR-009 — Pending Project Owner Approval; strictly separate from Phase 17 and NOT numbered Phase 17A)*. Separates DB migrations (`ubqgvhcfmrvnmrbllcom`: pending Phase 13 + Phase 14 catch-up + approved Phase 15 migrations, gated by **backup verification**, **pre-migration compatibility inspection**, **prepared recovery plan**, and **post-migration Phase 13/14 invariant verification**) from Vercel Preview/Staging deployment (`build:staging`), seeds controlled synthetic test fixtures, audits all Farmer/Technician/Service Centre/Admin routes/actions/forms/dialogs/tables/empty states, captures comprehensive baseline screenshots, and closes any functional gaps prior to Phase 16 UI/UX redesign. Production (`hwdrypkvszwrcraujctw`) remains strictly untouched and exclusively governed in Phase 17. *(Status: PROPOSED — Pending Project Owner Approval of ADR-009, Phase 15 Completion & Explicit Staging Authorization)*
+- [ ] **Phase 16: Complete UI/UX Redesign, Interactive Polish & Responsive Localisation** — Full frontend UI/UX redesign and responsive polish built strictly from the live staged functional application & Gate S1 inventory (Farmer Portal, Technician Workbench, Service Centre / Admin Operations `/admin/*`, Public Homepage redesign + EN/HI/MR localisation, navigation simplification, component hierarchy & information architecture, mobile-first 320px–375px+, `>= 44px` touch targets, Devanagari resilience, forms/dialogs/tables/cards & state polish). Preserves all backend logic, DB contracts, RLS/DAC security policies, and workflow invariants. *(Status: PROPOSED SEQUENCE under ADR-009 — Pending Project Owner Approval; Depends on Phase 15 + Gate S1 Completion)*
+- [ ] **Phase 17: Master QA, Independent Security Audit & Exclusive Production Release** — Multi-role end-to-end regression, Phase 14 deferred staging QA (`M2-QA-01..04`), proposed dedicated 13-point Independent Final Security & Privacy Audit (`ADR-010` — Pending Project Owner Approval; RLS, forward-migration-only hardening of historical `SECURITY DEFINER` RPCs, offline/IndexedDB privacy, idempotent replay, `VITE_` secret isolation), **provisional** performance/build targets (`< 2.0s` SSR / `< 10.0s` full clean build pending repeatable baseline measurements), and exclusive governed production cutover (`hwdrypkvszwrcraujctw`) with verified `pg_dump` backup & reverse DDL rollback scripts. *(Status: PLANNED — Exclusive Final Release Gate)*
 
 ---
 
@@ -59,8 +60,8 @@ The overarching design objective is to **dramatically compress the time between 
 #### Completed Deliverables:
 1. **Database Schema & Migrations**:
    - `supabase/migrations/20261103120000_phase11_visual_defect_diagnostics.sql` applied on staging (`ubqgvhcfmrvnmrbllcom`).
-   - Created `public.repair_defect_diagnostics` audit table with strict foreign keys to `repair_requests` and `profiles`.
-   - Atomic SECURITY DEFINER RPC `verify_diagnostic_claim_token()` validates single-use server-side claim tokens and prevents replay attacks.
+   - Extended `public.repair_requests` (`assessment` JSONB `visualDiagnostics` state) with fail-closed consent metadata and audit integrity bound to repair and profile FKs.
+   - Atomic SECURITY DEFINER RPC `claim_repair_visual_diagnostic()` validates single-use server-side claim tokens and prevents replay attacks.
    - `public.grant_repair_visual_consent()` and `public.revoke_repair_visual_consent()` manage fail-closed consent lifecycles.
    - RLS policies configured ensuring farmers view diagnostics only for their own tickets, while assigned technicians and service centre staff have authorized visibility.
 2. **Server-Side API Route & Gemini Service**:
@@ -154,7 +155,7 @@ The overarching design objective is to **dramatically compress the time between 
 
 ### Phase 14: Smart Dispatch & Emergency Response
 **Goal**: Implement intelligent, workshop-based technician dispatch using actual road distances and travel times, supporting both on-field doorstep service and workshop drop-off workflows.  
-**Status**: **IN PROGRESS** (Milestones 1, 2, 3 & 4 Formally Signed Off; Milestone 5 Implemented & Verified, Pending User Review)  
+**Status**: **CLOSED WITH DEFERRED ITEMS** *(Milestones 1–5 Formally Signed Off by User Approval; 4 Live Staging QA Checks `M2-QA-01` through `M2-QA-04` Deferred to Phase 17 Staging QA)*  
 **Dependencies**: Phase 13 completion.
 
 #### Scope & Requirements:
@@ -183,120 +184,162 @@ The overarching design objective is to **dramatically compress the time between 
 ---
 
 ### Phase 15: Preventive Maintenance Intelligence & Offline Field Reliability
-**Goal**: Equip farmers with seasonal predictive maintenance recommendations tuned to Vidarbha crop calendars, paired with offline-resilient field operation caching.  
-**Status**: **PLANNED**  
-**Dependencies**: Phase 14 completion.
+**Goal**: Equip farmers with seasonal predictive maintenance recommendations and preventive service packages tuned to Vidarbha crop calendars, paired with offline-resilient field checklists and idempotent offline sync for low-connectivity rural work.  
+**Status**: **PLANNED — DISCOVERY COMPLETE (Implementation Pending Unresolved Product Decisions & Milestone Plan Approval)**  
+**Dependencies**: Phase 14 closure (Phases 1–14 complete on `phase-15` @ `09fd6ce`).
 
-#### Scope & Requirements:
-1. **Vidarbha Agro-Climatic Preventive Maintenance Heuristics**:
-   - Rule-based maintenance schedule tuned to regional crop seasons:
-     - **Pre-Kharif (May–June)**: Tractor fluid changes, hydraulic pump pressure check, radiator descaling before heavy plowing and sowing (cotton/soybean).
-     - **Mid-Season (August)**: Sprayer nozzle calibration, power tiller tines inspection.
-     - **Pre-Rabi (October–November)**: Combine harvester cutter bar alignment, thresher drum balance, grain auger lubrication.
-   - Generates automated maintenance alerts based on machine operating hours and seasonal milestones.
-2. **Offline-Resilient Field Operations**:
-   - Lightweight Service Worker caching for active job cards and equipment service history.
-   - Optimistic status updates on technician workbench allowing offline inspection notes and checklist completion, queueing mutations for sync upon cellular signal re-acquisition.
-3. **Continuous Automated Testing**:
-   - Preventive maintenance rules engine test suite verifying seasonal alert triggers.
-   - Offline sync queue simulation tests verifying idempotent replay of status updates.
+> [!IMPORTANT]
+> **Proposed Structure vs. Approved Requirements**:  
+> Phase 15 discovery has identified a five-milestone engineering structure below (`M1–M5`). These milestones, tables, intervals, and sync policies remain **PROPOSED**—not yet approved for implementation—until the 9 unresolved Phase 15 product and architecture decisions in [`.planning/DECISIONS.md`](DECISIONS.md) (`#27–#35`) are formally approved by the project owner.
 
----
-
-### Phase 16: Frontend UI/UX Improvement & Product Polish
-**Goal**: Deliver a comprehensive frontend visual, ergonomic, and accessibility overhaul across all TerraByte user interfaces (including public homepage, Farmer, Technician, and Service Centre), elevating the application to an aesthetically refined, highly intuitive, production-grade agricultural technology standard.  
-**Status**: **PLANNED**  
-**Dependencies**: Phase 15 completion (all feature workflows stabilized).
-
-#### Scope & Requirements:
-1. **Public Homepage Redesign & Multilingual Implementation**:
-   - The public TerraByte homepage/landing page (`/`) is explicitly included in Phase 16 and must strictly adhere to the following sequence:
-     1. Redesign the public homepage and finalize its visual hierarchy, UX, value proposition, and persona entry points.
-     2. Implement trilingual localisation (English, Hindi, and Marathi) against the finalized redesigned interface.
-     3. Ensure all homepage content, navigation headers, action buttons, feature sections, FAQs, and user-facing messages are fully translated.
-     4. Integrate the language selector consistently with the final public design (accessible in the public navigation).
-     5. Verify responsive layouts and Devanagari typography across 320px–375px mobile, tablet, and desktop viewports.
-     6. Add automated translation key parity and language-switching tests covering the public homepage dictionary.
-   - *Phase Boundary Invariant*: Phase 12 scope remains strictly bounded to the Farmer Portal. Public homepage localisation belongs exclusively to Phase 16 after its visual redesign.
-2. **Design System & Visual Consistency**:
-   - Establish a unified visual hierarchy, high-contrast palette calibrated for outdoor sunlight readability, consistent spacing tokens, and clean typography.
-   - Refine component styling across buttons, badges, chips, dialogs, sheets, and notification toasts.
-   - Harmonize card treatments, elevation, and border radii across all portals.
-3. **Multi-Role Portal Usability & Information Architecture**:
-   - **Farmer Portal**: Streamline breakdown reporting wizard, clarify 7-step repair tracking stepper, elevate itemized quote approval cards, and enhance equipment fleet cards.
-   - **Technician Workbench**: Optimize mobile task workflow, touch-friendly checklist inputs, clear visual defect diagnostic overlays, and seamless parts requisition management.
-   - **Service Centre Operations**: Improve tabular density and readability on the dispatch board, responsive inspection modals, and clear visual indicators for parts holds and stock levels.
-4. **Responsive Viewports & Touch Usability**:
-   - Flawless mobile layouts across 320px, 375px, 414px, 768px tablet, and desktop viewports.
-   - Enforce minimum $\ge 44\text{px} \times 44\text{px}$ touch targets across all mobile buttons, action chips, and form controls for reliable field operation with gloved or rough hands.
-   - Eliminate horizontal scrollbars, text clipping, and misaligned flex/grid layouts on small viewports.
-5. **Devanagari Font Rendering & Text Expansion**:
-   - Ensure proper glyph, conjunct, and ligature rendering of Noto Sans Devanagari in both Hindi and Marathi.
-   - Accommodate 20%–40% text expansion in regional languages without layout breakage, awkward wrapping, or truncated action buttons.
-6. **UI State Polish (Loading, Empty, Error & Feedback)**:
-   - Replace generic spinners with contextual skeleton loaders matching actual card/table layouts.
-   - Design helpful, illustrated empty states with direct primary call-to-action buttons.
-   - Implement graceful error boundaries with actionable retry controls and clear non-technical explanations.
-   - Add polished micro-interactions and clear affirmative feedback on critical actions (breakdown logged, quote approved, handoff confirmed).
-7. **Continuous Automated Verification**:
-   - Automated layout regression tests verifying zero horizontal overflow at 320px/375px.
-   - Accessibility contract tests verifying WCAG 2.1 AA color contrast and tap target sizing.
-   - Translation key parity tests for public homepage dictionaries (`en`, `hi`, `mr`).
+#### Proposed Milestone Structure (Pending Product Sign-Off):
+1. **Proposed M1 — Machinery Operating-Hour Tracking & Service Interval Ledger**:
+   - Track operating hours against registered `public.equipment` (`operating_hours`, append-only hour logs, immutable `service_history` intervals) with explicit ownership/typo governance (*open decision #27*).
+   - Evaluate standard `{50h, 250h, 500h, 1000h}` intervals vs equipment-specific / calendar fallbacks (*open decision #28*).
+2. **Proposed M2 — Vidarbha Crop Advisory Calendar, Preventive Rules Engine & Automated Alerts**:
+   - Regional agro-climatic calendar reconciled across `.planning/PROJECT.md` (*Pre-Kharif May–Jun*, *Mid-Season Jul–Sep*, *Pre-Rabi Oct–Nov*) and legacy `.planning/ROADMAP.md` (*August*) drafts, plus equipment/implement taxonomy (`equipment_type` enum vs `Thresher`) (*open decision #29*).
+   - Configurable alert lead times, snooze/dismiss/`serviced locally` UX, and role-safe notification triggers (*open decision #30*).
+3. **Proposed M3 — Preventive Service Packages & 1-Click Maintenance Booking**:
+   - Curated preventive packages mapped to Phase 14's `DOORSTEP` vs `WORKSHOP_DROPOFF` intake/bay reservation lifecycle under strict `$0.00` free-tier constraints, clarifying package ownership, pricing/quoting rules, and load-test/handover gate applicability (*open decision #31*).
+4. **Proposed M4 — Structured Technician Inspection Checklists & Offline Service Worker Read Cache**:
+   - Structured inspection checklists on the Technician Workbench (`/technician/job/$id`) plus user-scoped offline Service Worker read caching (`public/sw.js`) with logout/user-switch/Demo-Reset isolation (*open decisions #32, #34*).
+5. **Proposed M5 — Offline Optimistic Mutation Queue & Idempotent Sync Replay**:
+   - Client IndexedDB outbox keyed cleanly by `(profile_id, repair_request_id)`, unique idempotency keys (`client_mutation_id`), and fail-closed conflict handling when offline actions collide with M5 technician reassignment or `CANCELLATION_REQUESTED`/`CANCELLED` transitions (*open decisions #32, #33*). Replaces/reconciles the currently unconditional offline banner in `Shell` (`src/components/tb.tsx#L429-L433`).
+6. **Layer 1 Continuous Security & Testing Gates (`TEST-15-01` – `TEST-15-05`)**:
+   - Every Phase 15 milestone enforces RLS, DAC, `SET search_path = ''`, `current_profile_id()`/`current_user_role()`, negative cross-user tests, SW/IndexedDB shared-device privacy checks, and idempotent replay verification before milestone sign-off.
 
 ---
 
-### Phase 17: Master System-Wide QA, Production Migration & Release Gate
-**Goal**: Execute comprehensive system-wide quality assurance, multi-role end-to-end regression, security penetration checks, governed production database migration (`hwdrypkvszwrcraujctw`), and release gate certification.  
+### Checkpoint S1 (Gate): Pre-Phase 16 Staging Readiness & Functional Exposure Checkpoint *(Proposed `ADR-009` — Pending Project Owner Approval)*
+**Goal**: Synchronize the remote Staging environment (`ubqgvhcfmrvnmrbllcom`) with local PG17 (`Phase 13 + Phase 14 + Phase 15`), validate the complete working application end-to-end with realistic fixtures, capture comprehensive visual/coverage baselines, and surface missing UI surfaces or functional bugs *before* Phase 16's UI/UX redesign begins.  
+**Classification**: **Proposed Operational Checkpoint Gate (Strictly Separate from Phase 17 — NOT numbered `Phase 17A`)** — Preserves strict monotonic phase progression (`Phase 15 -> Checkpoint S1 -> Phase 16 -> Phase 17`) so Phase 16 redesign acts on live, database-backed features while leaving **production migration (`hwdrypkvszwrcraujctw`) exclusively inside Phase 17**.  
+**Status**: **PROPOSED (`ADR-009` — Pending Project Owner Approval)** *(When approved, triggered after Phase 15 completion; remote staging execution requires explicit operator authorization).*  
+**Dependencies**: Project Owner approval of `ADR-009` + Phase 15 completion + explicit staging migration/deploy authorization.
+
+> [!WARNING]
+> **Critical Empirical Catch — Staging Schema Lag (`Phase 12` vs `Phase 14`)**:  
+> Contrary to earlier roadmap assumptions, remote Staging (`ubqgvhcfmrvnmrbllcom`) currently sits at **Phase 12 (`20261106153000`)**. Phase 13 (`20261106160000`) and Phase 14 (`6` migrations `20261108*`–`20261109000000`) have been verified **only** against local PostgreSQL 17 (`127.0.0.1:54332`). Checkpoint S1 must safely replay both cumulative catch-up batches under mandatory pre- and post-migration safety prerequisites **before** deploying Phase 15+ frontend bundles.
+
+#### Mandatory Decoupled Execution Protocol & Staging Migration Safety Prerequisites (5 Steps):
+1. **Step 1 — Explicit Staging Authorization, Backup Verification, Compatibility Inspection & Recovery Plan**:
+   - Confirm staging project target (`ubqgvhcfmrvnmrbllcom`; verify production `hwdrypkvszwrcraujctw` is never referenced).
+   - **Backup Verification**: Take a manual logical backup (`pg_dump`) of staging strictly prior to DDL execution AND verify it is non-empty, structurally valid, restorable, and paired with recorded pre-migration table row counts.
+   - **Migration Compatibility Inspection**: Inspect live `ubqgvhcfmrvnmrbllcom` `supabase_migrations.schema_migrations` ledger, existing constraints/triggers/RPC signatures, row data, and staging demo bindings (`20261106153000`) before executing Batch A or Batch B to detect any conflicts or drift.
+   - **Recovery Plan**: Author and review a concrete contingency recovery plan (restore-from-verified-dump procedure + pre-tested reverse-DDL rollback steps + failed-batch halt rules) *prior* to applying any SQL migration.
+2. **Step 2 — Decoupled Staging Database Migrations & Post-Migration Phase 13/14 Invariant Verification**:
+   - Apply SQL migrations *before* deploying application bundles:
+     - **Batch A (Catch-Up)**: Phase 13 (`20261106160000_phase13_database_foundations.sql`) + Phase 14 M1–M5 (`20261108100000` through `20261109000000`).
+     - **Batch B (Phase 15)**: Approved Phase 15 migrations cleanly verified in order.
+   - Issue `NOTIFY pgrst, 'reload schema'` and execute **Post-Migration Phase 13/14 Invariant Verification** on staging (`check_table_rls()`, Phase 13 `repair_facilities`, `facility_memberships`, KYC admin locks, `technician_reviews`, digital handover; plus Phase 14 `facility_bay_reservations`, `is_immobile` locks, `RCP-TB-*` drop-off receipt RPCs, `repair_assignment_history`, `technician_id` DAC column revocations & OCC dispatch) *before* proceeding to Step 3 deployment.
+3. **Step 3 — Staging App Deployment (`build:staging`) & Controlled Fixture Seeding**:
+   - Build and deploy Vercel Preview (`scripts/vercel-build.mjs` -> `npm run build:staging`, noting `vercel.json` has `"git": { "deploymentEnabled": false }`).
+   - Seed controlled, realistic test fixtures across **Farmer**, **Technician**, **Workshop Owner/Manager**, and **Service Centre Admin** staging personas so every queue, drop-off receipt, quote, preventive alert, and checklist state is inspectable (preserving Phase 14 deferred staging QA tracker governance).
+4. **Step 4 — Comprehensive Multi-Portal Functional Audit & Screenshot Capture**:
+   - Inspect live staged routes across all personas: **Farmer Portal** (`/farmer/*`), **Technician Workbench** (`/technician/*`), **Service Centre / Admin Operations** (`/admin/*` + `/service-centre` redirect), and **Public Entry / Homepage** (`/`, `/login`, `/register/*`).
+   - Audit navigation links, forms, dialogs, tables, loading states, empty states, error boundaries, `PrototypeStatusCard` feature accuracy (updating obsolete *"Still under development"* items), `Shell` offline indicator behavior, and IndexedDB/SW multi-user switching.
+   - Capture systematic desktop + mobile screenshots (`320px/375px` & `1280px`) and build the **Interface Coverage & Functional Gap Ledger** feeding Phase 16.
+5. **Step 5 — Pre-Redesign Triage & Exclusive Production Isolation Boundary**:
+   - **Functional blockers** (broken actions, missing forms, RPC errors, leaked errors, broken permissions) are fixed and re-verified on staging *before* exiting Gate S1.
+   - **Pure visual/layout/information-architecture polish items** are logged directly into Phase 16's UI/UX backlog.
+   - **Preserved Invariants**: Production (`hwdrypkvszwrcraujctw`) remains **100% air-gapped and untouched** (exclusive to Phase 17); Phase 14's four deferred staging QA items (`Deferred M2-QA-01` through `M2-QA-04`) remain formally tracked for **Phase 17** execution and are never silently closed here.
+
+---
+
+### Phase 16: Complete UI/UX Redesign, Interactive Polish & Responsive Localisation
+**Goal**: Execute a complete frontend UI/UX redesign and responsive polish pass grounded directly in the live staged product and screenshot/coverage ledger captured in Checkpoint S1—elevating usability, visual hierarchy, and mobile field ergonomics without altering backend business logic or weakening security.  
 **Status**: **PLANNED**  
-**Dependencies**: Phases 11 through 16 completion.
+**Dependencies**: Phase 15 completion + Checkpoint S1 pass & screenshot/coverage inventory.
 
 #### Scope & Requirements:
-1. **Continuous Testing Architecture (Phases 11–16 $\rightarrow$ Phase 17)**:
-   - Automated unit, contract, and integration tests maintained continuously throughout every phase.
-   - Never defer testing to Phase 17 alone; each phase must enter Phase 17 with 100% green test passes.
-2. **Master Verification Scope**:
-   - **Multi-Role End-to-End Scenarios**:
-     - Scenario 1: Farmer reports breakdown $\rightarrow$ Gemini visual assessment $\rightarrow$ OSRM matching $\rightarrow$ Technician accepts $\rightarrow$ Quote generated & approved $\rightarrow$ Parts requisition & handoff $\rightarrow$ Load testing sign-off $\rightarrow$ Permanent `service_history` committed $\rightarrow$ Farmer verified review.
-     - Scenario 2: Immobile machine on-field emergency dispatch.
-     - Scenario 3: Workshop drop-off flow with `RCP-TB-xxxx` check-in receipt and capacity tracking.
-     - Scenario 4: Governed cancellation lifecycle with Service Centre review and technician work-holds.
-   - **Security & Authorization Audit**:
-     - Comprehensive RLS policy verification across all database tables.
-     - Zero unauthenticated leaks of farmer GPS, depot costs, or technician auth secrets.
-     - Strict verification of admin-only RPCs (`verify_technician_kyc`, `approve_drop_off_facility`).
-   - **Performance & Production Build Gate**:
-     - Full production build (`npm run build`) in $< 2.0\text{ seconds}$ with zero TypeScript errors and zero bundle warnings.
-     - Nitro serverless bundle optimization for instant cold-start execution on Vercel.
-     - 100% test suite pass rate across all test files.
-3. **Governed Production Migration & Release Execution (`hwdrypkvszwrcraujctw`)**:
-   - **Environment Context**:
-     - Staging Supabase: `ubqgvhcfmrvnmrbllcom` (all existing migrations applied and verified).
-     - Production Supabase: `hwdrypkvszwrcraujctw` (production migration ledger is formally **unverified**; confirmed only that Phase 11 visual diagnostics and subsequent migrations have not been applied; direct production queries prohibited).
-   - **Production Migration Inventory Classification**:
-     - *Existing Migration Files Pending Production*:
-       - `20261103120000_phase11_visual_defect_diagnostics.sql` (Phase 11 diagnostics table, consent RPCs, claim tokens).
-       - Forward migrations on disk (`20261104100000_profile_security_separation.sql`, `20261104110000_complete_phase9_parts_desk_rpcs.sql`, `20261104120000_complete_phase9_realtime_and_eta.sql`, `20261104130000_complete_phase5_3_technician_registration_notification.sql`).
-     - *Planned Future Migrations (Not Yet Created)*:
-       - Future Phase 13 migrations (facilities, memberships, KYC).
-       - Future Phase 14 migrations (smart dispatch, bay capacity).
-       - Future Phase 15 migrations (preventive maintenance).
-       *(Note: Future migrations must not be assigned speculative filenames or execution orders until authored in their respective phases).*
-   - **Schema & Existing Data Compatibility**:
-     - Zero destructive column alterations, table drops, or schema mutations.
-     - Safe column whitelists (Phase A fallback architecture ensures zero downtime if PostgREST schema cache reload experiences transient delays).
-     - Ensure production scripts are cleansed of hardcoded test UUIDs, synthetic seed records, or staging credentials.
-   - **Production Verification & Post-Migration Smoke Test**:
-     - Execute migration pipeline via Supabase CLI against production (`hwdrypkvszwrcraujctw`) only during formal release window.
-     - Run production smoke verification suite (`scripts/production-smoke-test.mjs`):
-       - GoTrue authentication and profile resolution.
-       - RLS isolation verification (farmer cannot read depot costs or other farmers' GPS).
-       - Gemini AI visual diagnostics API endpoint readiness.
-       - OSRM route estimation health probe.
-   - **Backup, Recovery & Rollback (Strict $0.00 Free-Tier Compliance)**:
-     - *Free-Tier Backup*: Manual logical SQL backup (`pg_dump`) executed locally prior to applying any production migrations.
-     - *No Paid Dependencies*: Zero reliance on Point-in-Time Recovery (PITR is a paid add-on and excluded under the $0.00 budget invariant).
-     - *Manual Reverse Rollback*: Discrete, pre-tested reverse DDL rollback scripts authored and validated for every applied migration file.
-     - *Immediate Contingency*: Pre-migration SQL snapshot retained locally for manual restoration if critical errors occur.
+1. **Redesign Grounded in Staged Reality (Zero Backend Feature Sprawl)**:
+   - Covers every verified user surface from Gate S1: **Farmer Portal** (`/farmer/*`), **Technician Workbench** (`/technician/*`), **Service Centre / Admin Operations** (`/admin`, `/admin/facilities`, `/admin/technicians`, `/admin/parts-desk`, `/admin/repair/$id`, plus `/service-centre` redirect), and **Public Homepage (`/`)** + auth entry (`/login`, `/register/*`).
+   - **Strict Guardrail**: Phase 16 must **not** turn into a backend feature-development phase. Existing PostgreSQL contracts, RPC signatures, RLS/DAC security policies, state machines, `is_immobile` locks, Haversine ban, and consent invariants must remain 100% intact.
+2. **Public Homepage Redesign & Subsequent Trilingual Localisation (`/`)**:
+   - Strictly follow two-stage sequence on `/`:
+     1. Redesign visual hierarchy, agrarian value proposition, persona entry points, and remove/update stale `PrototypeStatusCard` claims.
+     2. Implement trilingual localisation (`en`, `hi`, `mr`) against the finalized redesigned homepage with accessible language toggle and automated dictionary parity tests.
+   - *Phase Boundary Invariant*: Phase 12 localized Farmer Portal routes only; `/` localisation executes here after homepage redesign.
+3. **Navigation Simplification & Information Architecture**:
+   - Declutter cross-portal header/nav structure, unify breadcrumb/back-navigation ergonomics, standardize action priority (primary vs secondary vs destructive/cancellation actions), and resolve missing component gaps identified in Gate S1.
+4. **Component Hierarchy, Forms, Dialogs, Tables & Visual Language**:
+   - Unified high-contrast daylight-readable palette (`soil`, `primary`, `accent`, `warning`), consistent card/badge/chip/modal/sheet styling across portals.
+   - Streamlined breakdown intake wizard, 7-step tracking stepper, itemized `<QuoteComparison />` diff views, Workshop Operations Desk (`/admin/facilities`), Technician checklists, Preventive Maintenance & Conflict Drawer UX, and responsive Service Centre tabular views.
+5. **Responsive Mobile-First Layouts (`320px–375px`+) & Devanagari Resilience**:
+   - Zero horizontal overflow or text clipping across `320px`, `375px`, `414px`, `768px`, `1024px`, and `1440px` viewports.
+   - Enforce minimum $\ge 44\text{px} \times 44\text{px}$ tap targets for outdoor field workers with wet/gloved hands.
+   - Ensure `Noto Sans Devanagari` ligature/conjunct integrity and 20%–40% Hindi/Marathi text-expansion resilience.
+6. **UI State Polish & Continuous Verification (`TEST-16-01` – `TEST-16-06`)**:
+   - Domain-matched skeleton loaders, clear empty states with primary CTAs, accessible error retry cards, WCAG 2.1 AA contrast checks, and regression verification confirming Phase 14/15 security & business invariants remain unbroken.
+
+---
+
+### Phase 17: Master System-Wide QA, Independent Security Audit & Exclusive Production Release Gate
+**Goal**: Execute final end-to-end system regression, the deferred Phase 14 staging QA protocol, a proposed independent 13-point Security, Privacy & Offline Audit (`ADR-010` — Pending Project Owner Approval), provisional production build/performance certification, and exclusive governed production cutover (`hwdrypkvszwrcraujctw`).  
+**Status**: **PLANNED — EXCLUSIVE PRODUCTION RELEASE GATE**  
+**Dependencies**: Phases 11 through 15, Checkpoint S1, and Phase 16 UI/UX Redesign all verified complete.
+
+> [!IMPORTANT]
+> **Single Cohesive Final Release Phase (No Phase 18 Needed — Proposed under `ADR-009` / `ADR-010`)**:  
+> Under proposed **ADR-009** and **ADR-010** *(Pending Project Owner Approval)*, **Checkpoint S1** handles pre-redesign staging exposure strictly *before* Phase 16 (separate from Phase 17, avoiding an out-of-order `17A -> 16 -> 17B` split), continuous security engineering (Layer 1) runs inside every milestone, and **Phase 17** consolidates master regression, the Independent Final Security Audit (Layer 2), and exclusive production cutover into one unambiguous release gate.
+
+#### Workstream A — Complete System Regression & Deferred Phase 14 QA (`M2-QA-01..04`):
+1. **Multi-Role End-to-End Scenarios**:
+   - **Scenario 1 (Standard Doorstep Lifecycle)**: Farmer intake -> Gemini fail-closed visual diagnostics -> Workshop-origin OSRM matching -> Tech acceptance -> Quote v1/v2 approval -> Depot parts requisition/handoff & `WAITING_FOR_PARTS` -> Load testing sign-off -> Immutable `service_history` (`INV-TB-*`) -> Verified review.
+   - **Scenario 2 (Immobile Emergency)**: `is_immobile = true` locks out drop-off at UI and DB levels; doorstep dispatch completed.
+   - **Scenario 3 (Workshop Drop-Off Lifecycle)**: Capacity-checked `drop_off_approved` booking -> bay reservation -> `RCP-TB-YYYYMMDD-XXXX` check-in receipt -> completion/clearance -> digital handover & collection release.
+   - **Scenario 4 (Governed Cancellation & Reassignment)**: Farmer cancellation request -> technician work-hold -> Service Centre review; plus M5 `admin_dispatch_technician` OCC & reassignment access revocation.
+   - **Scenario 5 (Preventive Maintenance & Offline Sync)**: Hour logging, seasonal Vidarbha triggers, 1-click preventive booking, offline checklist/note queueing, and idempotent replay + conflict handling.
+2. **Formal Execution of Phase 14 Deferred QA Register**:
+   - Execute and formally document `Deferred M2-QA-01` (Farmer candidate routing & Option C ranking), `Deferred M2-QA-02` (Technician route estimate & rural disclaimer), `Deferred M2-QA-03` (OSRM outage simulation), and `Deferred M2-QA-04` (Staging vs local technician identity reconciliation).
+
+#### Workstream B — Proposed Independent Final Security, Privacy & Offline Audit (`ADR-010` — Pending Approval; 13 Mandatory Checks):
+1. **Complete RLS Coverage**: Verify 100% of PostgreSQL public tables (`23` baseline tables + approved Phase 15 additions) enforce restrictive RLS with zero unguarded public/authenticated reads or writes.
+2. **RPC & `SECURITY DEFINER` Hardening (Forward Migrations Only)**: Audit *all* new and legacy RPCs (explicitly evaluating historical applied exceptions like `20261103120000_phase11_visual_defect_diagnostics.sql` using `SET search_path = public, pg_temp`) for strict `SET search_path = ''`, explicit `REVOKE ALL`/`GRANT EXECUTE`, `current_profile_id()`, `current_user_role()`, and role/ownership assertions. **Historical `SECURITY DEFINER` functions already applied in migration history must be hardened strictly through new forward migrations, NEVER by rewriting or editing already-applied migration files.**
+3. **Cross-Role & Cross-User Isolation**: Farmer-to-farmer, unassigned technician, former technician post-reassignment (`quotes`, `quote_items`, `service_centre_part_requests`, `repair_requests`), workshop `OWNER` vs `MANAGER` vs `TECHNICIAN` separation, and zero admin read access to `profile_auth_secrets`.
+4. **Auth & Session Security**: Verify GoTrue/Supabase Auth profile decoupling (`profiles.id != auth.uid()` invariant), zero Clerk compatibility remnants, clean session expiry, and complete in-memory/query/IndexedDB/SW purge on logout/switch.
+5. **Input Validation & SQL Injection Resistance**: Verify Zod request validation across all Nitro `/api/*` endpoints, strict parameterization in SQL/RPCs, and rejection of forged enums/negative quantities/malformed UUIDs.
+6. **Privilege Escalation & DAC Column Protection**: Confirm direct table updates to protected columns (`role`, `is_verified`, `kyc_verified`, `drop_off_approved`, `technician_id`, `operating_hours` if server-gated) fail closed at PostgreSQL DAC/trigger layer.
+7. **Privacy Boundaries & Minimal Data Exposure**: Exact GPS gated strictly to assigned technician/admin; wholesale parts counts/costs quarantined from farmers; zero full Aadhaar/ID uploads stored; no exact street/GPS exposure in unassigned public/queue feeds.
+8. **Database Integrity & Concurrency Stress**: Concurrent bay reservations, parts handoffs, quote revisions, and technician reassignments tested under `FOR UPDATE` locking and OCC tokens with zero double-booking or negative stock.
+9. **Offline Cache, Service Worker & IndexedDB Privacy**: Verify user-scoped cache keys (`profile_id`), exclusion of auth tokens/`profile_auth_secrets`/unassigned GPS, bounded cache sizes, and clean destruction on logout/user switch/`reset_demo_data()` on shared rural phones.
+10. **Idempotent Mutation Replay & Conflict Resolution**: Verify duplicate `client_mutation_id` replays cause zero duplicate timeline/notes/actions, and stale queued writes against reassigned or `CANCELLATION_REQUESTED`/`CANCELLED` repairs fail closed into user-visible conflict review.
+11. **API & Environment Secret Hygiene**: Scan client bundles (`.vercel/output`, `dist`) and `.env*` templates confirming zero `VITE_` leakage of `GEMINI_API_KEY`, `GROQ_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GOOGLE_MAPS_SERVER_KEY`, `CRON_SECRET`; validate timing-safe Bearer checks on `/api/health`.
+12. **Storage Policies & Media Bounds**: Verify Supabase Storage bucket RLS policies, signed/private access rules, MIME type checks, and $\le 4\text{ MB}$ photo caps.
+13. **Deployment Config & Production Hygiene Scrub**: Confirm zero hardcoded demo UUIDs/emails in production DDL routines (`20261106153000` staging-only excluded/rewritten) and `$0.00` free-tier compliance across all configs.
+
+#### Workstream C — Provisional Performance, Bundle & Quality Sign-Off:
+- **Provisional Build Performance Targets** (until repeatable clean-environment multi-run baseline measurements establish final release thresholds): clean `npm run build:production` provisionally targets **SSR bundle `< 2.0s`** and **total clean build `< 10.0s`** (informed by Phase 14 closure's single recorded Vite 8 + Nitro run of `1.32s SSR / 3.35s–3.42s client`, replacing earlier unrealistic `< 2.0s` total-build target).
+- `100%` passing automated suite (`npm test`, 0 failed, 0 skipped) + clean lint on changed surfaces + zero React hydration/runtime/console errors across all portals.
+
+#### Workstream D — Exclusive Governed Production Cutover (`hwdrypkvszwrcraujctw`):
+- **Production Isolation Invariant**: Production remains strictly air-gapped and untouched through Phases 1–16 and Checkpoint S1; migration ledger currently unverified (direct prod queries prohibited during development).
+- **Accurate Migration Inventory Classification**:
+  - *Authored Forward Migrations on Disk (`Phases 11–14`, Pending Production Verification)*:
+    - Phase 11: `20261103120000_phase11_visual_defect_diagnostics.sql` *(uses `assessment->visualDiagnostics` JSONB on `repair_requests`, NOT a separate diagnostics table; never edit this historical applied file in-place—deliver any `SET search_path` hardening strictly via a new forward migration if flagged during security audit)*.
+    - Core Security/Parts/RPC Catch-up: `20261104100000_profile_security_separation.sql`, `20261104110000_complete_phase9_parts_desk_rpcs.sql`, `20261104120000_complete_phase9_realtime_and_eta.sql`, `20261104130000_complete_phase5_3_technician_registration_notification.sql`.
+    - Phase 12 *(STAGING-ONLY — Do NOT apply verbatim to Production)*: `20261106153000_phase12_staging_reset_demo_rpc_pair_auth.sql` *(paired staging UUIDs/emails must be excluded or rewritten safely without synthetic IDs)*.
+    - Phase 13: `20261106160000_phase13_database_foundations.sql`.
+    - Phase 14 M1–M5: `20261108100000_phase14_smart_dispatch_and_dropoff.sql`, `20261108180000_phase14_m3_strict_dropoff_integrity.sql`, `20261108210000_phase14_m4_atomic_dropoff_reservation.sql`, `20261108220000_phase14_m4_submit_dropoff_hardening.sql`, `20261108223000_phase14_m4_concurrency_and_admin_integrity.sql`, `20261109000000_phase14_m5_manual_dispatch_and_reassignment.sql`.
+  - *Planned Future Migrations (To Be Authored & Verified in Phase 15 & Gate S1)*:
+    - Approved Phase 15 preventive maintenance & offline sync migrations (no speculative filenames prior to milestone design).
+    - Optional Phase 17 forward security-audit remediation migration (if any historical RPC hardening or cleanup is identified; never rewriting applied history).
+- **Free-Tier Backup Verification, Compatibility Inspection & Rollback ($0.00 Constraint)**:
+  - Manual local `pg_dump` logical backup taken and verified non-empty/restorable strictly before production cutover (zero paid PITR), alongside pre-cutover compatibility inspection against `hwdrypkvszwrcraujctw`.
+  - Pre-tested reverse DDL rollback scripts paired to every applied production migration.
+  - Safe column whitelists & `PGRST202` schema-cache resilience verified; execute `scripts/production-smoke-test.mjs` immediately post-cutover.
+
+---
+
+## Proposed Cross-Cutting Governance: Two-Layer Security Model (`ADR-010` — Pending Project Owner Approval)
+
+Existing Phase 1–14 continuous RLS/DAC security discipline continues on every milestone. Under **Proposed `ADR-010` *(Pending Project Owner Approval — [`.planning/DECISIONS.md`](DECISIONS.md))***, TerraByte proposes structuring security governance into two complementary layers rather than deferring security checks to Phase 17:
+
+1. **Layer 1 — Continuous Per-Milestone Security Enforcement (Every Phase & PR)**:
+   - Every table/migration in Phase 15+ ships with RLS enabled, least-privilege policies, `SET search_path = ''`, explicit `REVOKE`/`GRANT` permissions, `current_profile_id()`/`current_user_role()` identity checks, and negative cross-role/cross-user tests verified locally before milestone sign-off.
+   - Offline features cannot be signed off without user-scoped cache isolation and fail-closed replay conflict tests.
+   - Phase 16 frontend changes must pass security regression checks proving zero leakage of internal depot costs, unassigned GPS, or bypass of server/DB guards.
+2. **Layer 2 — Independent Final Release Security & Privacy Audit (Phase 17 Workstream B)**:
+   - Dedicated adversarial audit evaluating cross-phase interactions (offline cache + M5 reassignment + cancellation + staging/legacy RPC drift + `VITE_` env exposure + production script scrubbing) before production migration approval. Any hardening of historical `SECURITY DEFINER` functions must use **new forward migrations only**, **never** rewriting already-applied migration history.
 
 ---
 
@@ -317,19 +360,20 @@ The overarching design objective is to **dramatically compress the time between 
 | **Phase 6** | Production Hardening & SEO | Error boundaries, lightbox modal, SEO | Completed | Commit `27a1e69` |
 | **Phase 7** | Realtime Coalescing & OCC | 300ms coalescing, OCC version guards | Completed | Commit `91b7c83` |
 | **Phase 8** | Route Logistics (OSRM) & Health | Bearer `/api/health`, Nagpur tahsil OSRM | Completed | Commit `b4e4289` (21 tests) |
-| **Phase 9.1**| Service Centre Parts Pickup | Depot inventory, pickup requisitions | Completed | 105 tests passing |
-| **Phase 9.2**| Stock Movements & Sales | Movement ledger, sales history, catalog IDs | Completed | Verified in test suite |
-| **Phase 9.3**| Unavailable Parts & ETAs | Sourcing ETAs, `parts_hold` synchronization | Completed | Verified in test suite |
-| **Phase 9.4**| Parts Notifications | Role-specific parts alerts & boundaries | Completed | Verified in test suite |
-| **Phase 10** | Profile Security Separation | Decoupled `profiles`, `profile_auth_secrets` | Completed | 28 tests passing |
-| **Phase 11** | Visual Defect Diagnostics (AI) | Gemini 3.5 Flash-Lite, `<DefectAnnotationCanvas />`, `<VisualDefectDiagnosticViewer />`, fail-closed consent, fail-open breakdown submission, staging separation | **Completed** | 160 tests passing, 24 staging checks, 18 real-image checks, 8 consent checks |
-| **Phase 12** | Multilingual Farmer Experience | Trilingual Farmer UI (English, Hindi, Marathi), Noto Sans Devanagari, voice input preserved, staging reset paired auth | **Completed** | 171 passing tests, 15/15 responsive viewports, staging demo reset verified |
-| **Phase 13** | Technician Trust & Workshops | `repair_facilities`, `facility_memberships` (OWNER/MANAGER/TECHNICIAN), registered workshop location, in-person KYC, admin AI approval, verified ratings, digital handover & collection | **In Progress** *(Milestones 1–5 Complete)* | M1 database committed `80537c6`, M2 shared workshop committed `e0aeaa0`, M3 in-person physical KYC committed `45121f5`, M4 verified reviews committed, M5 digital handover verified (294 tests passing) |
-| **Phase 14** | Smart Dispatch & Routing | Registered workshop OSRM routing, Haversine ban, Doorstep vs Drop-off, Immobile lock, bay capacity, manual technician dispatch & reassignment | **Closed with Deferred Items** | Milestones 1–5 formally signed off by user approval (430 tests passing); 4 QA items deferred to Phase 17 staging |
-| **Phase 15** | Preventive Maintenance & Offline| Vidarbha crop heuristics, offline caching | Planned | Pending Phase 14 |
-| **Phase 16** | Frontend UI/UX & Polish | Public homepage redesign & trilingual localisation (EN/HI/MR), role portals, 320px–375px mobile, Devanagari resilience, touch targets, state polish | Planned | Pending Phase 15 |
-| **Phase 17** | Master QA, Prod Migration & Gate | System regression, E2E validation, governed production migration (hwdrypkvszwrcraujctw), release certification | Planned | Final release gate |
+| **Phase 9.1**| Service Centre Parts Pickup | Depot inventory, pickup requisitions | Completed | 105 tests passed at closure |
+| **Phase 9.2**| Stock Movements & Sales | Movement ledger, sales history, catalog IDs | Completed | Verified in historical suite |
+| **Phase 9.3**| Unavailable Parts & ETAs | Sourcing ETAs, `parts_hold` synchronization | Completed | Verified in historical suite |
+| **Phase 9.4**| Parts Notifications | Role-specific parts alerts & boundaries | Completed | Verified in historical suite |
+| **Phase 10** | Profile Security Separation | Decoupled `profiles`, `profile_auth_secrets` | Completed | 28 tests passed at closure |
+| **Phase 11** | Visual Defect Diagnostics (AI) | Gemini 3.5 Flash-Lite, `<DefectAnnotationCanvas />`, `<VisualDefectDiagnosticViewer />`, fail-closed consent, fail-open breakdown submission, staging separation | **Completed** | 160 tests passed at closure, 24 staging checks, 18 real-image checks, 8 consent checks |
+| **Phase 12** | Multilingual Farmer Experience | Trilingual Farmer UI (English, Hindi, Marathi), Noto Sans Devanagari, voice input preserved, staging reset paired auth | **Completed** | 171 tests passed at closure, 15/15 responsive viewports, staging demo reset verified |
+| **Phase 13** | Technician Trust & Workshops | `repair_facilities`, `facility_memberships` (OWNER/MANAGER/TECHNICIAN), registered workshop location, in-person KYC, admin AI approval, verified ratings, digital handover & collection | **Completed** *(Local Verified; Pending Proposed Gate S1 Staging)* | M1–M5 commits + M6 integration QA verified at Ph 13 closure (299 tests); remote staging migration queued for proposed Gate S1 |
+| **Phase 14** | Smart Dispatch & Routing | Registered workshop OSRM routing, Haversine ban, Doorstep vs Drop-off, Immobile lock, bay capacity, manual technician dispatch & reassignment | **Closed with Deferred Items** | Milestones 1–5 formally signed off by user approval (430 documented workspace tests passed at Ph 14 closure; not rerun in docs pass); 4 QA items (`M2-QA-01..04`) deferred to Phase 17 |
+| **Phase 15** | Preventive Maintenance & Offline | Proposed M1–M5: hour ledger, Vidarbha crop alerts, 1-click packages, checklists & SW read cache, IndexedDB idempotent sync | Planned *(Discovery Complete)* | Pending unresolved product decisions & milestone plan approval |
+| **Gate S1** | Pre-Phase 16 Staging Exposure | Pre-migration safety prerequisites (backup verification, compatibility inspection, recovery plan) -> decoupled staging DB catch-up (`ubqgvhcfmrvnmrbllcom`) & post-migration Phase 13/14 invariant verification -> `build:staging` deploy, seeded multi-portal inspection & screenshots | Proposed *(`ADR-009` — Pending Approval)* | Strictly separate from Phase 17 (NOT Phase 17A); depends on `ADR-009` approval, Phase 15 completion & explicit staging authorization; Prod untouched |
+| **Phase 16** | Complete UI/UX Redesign & Polish | Full UI/UX redesign grounded in Gate S1 across Farmer, Tech, Admin/Service Centre & `/` Homepage (EN/HI/MR), nav/IA & mobile polish | Proposed Sequence *(`ADR-009`)* / Planned | Depends on Phase 15 + Gate S1 completion (zero backend feature additions) |
+| **Phase 17** | Master QA, Security Audit & Prod Release | E2E regression, `M2-QA-01..04`, proposed 13-point Independent Security Audit (`ADR-010`, forward-migration-only legacy hardening), provisional build targets (`< 2.0s` SSR / `< 10.0s` clean build pending baseline), exclusive governed prod cutover (`hwdrypkvszwrcraujctw`) | Planned *(Exclusive Release Gate)* | Exclusive final production migration & release gate |
 
 ---
 
-*Roadmap updated: 2026-11-09 — Fully synchronized with Master Project Architecture & Verified Local Baseline (430 passing tests in 2.82s, 0 errors, production build verified on 2026-11-09)*
+*Roadmap updated: 2026-11-09 — Reconciled with Phase 14 Closure Baseline, Staging Catch-Up Reality, Proposed ADR-009 (Checkpoint S1) & ADR-010 (Two-Layer Security Governance) Pending Approval, Staging Migration Safety Prerequisites & Phase 15 Discovery (Branch `phase-15` @ `09fd6ce`)*

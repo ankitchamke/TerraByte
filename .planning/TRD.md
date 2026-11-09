@@ -23,12 +23,13 @@ TerraByte is a specialized digital agricultural equipment repair operating syste
 | **UI Components & Icons** | Radix UI + Lucide React | **Implemented** | Accessible headless primitives, responsive sheets, agricultural icons |
 | **State & Cache Management**| TanStack Query v5 | **Implemented** | Query deduplication, cache invalidation, and optimistic UI updates |
 | **Authentication & IAM** | Supabase Auth (Native) | **Implemented** | Email/Password, decoupled profiles (`profile_auth_secrets`), role guards |
-| **Database & Schema** | Supabase (PostgreSQL 17) | **Implemented** | 20+ tables, transactional RPCs, triggers, and comprehensive RLS |
+| **Database & Schema** | Supabase (PostgreSQL 17) | **Implemented** | 23 domain tables (Phases 1–14), transactional RPCs, triggers, and strict RLS/DAC |
 | **Real-Time Synchronization**| Supabase Realtime (WebSocket)| **Implemented** | Scoped `postgres_changes` with 300ms client debouncing & OCC |
-| **AI Visual Diagnostics** | Google Gemini 3.5 Flash-Lite | **Midway (Ph 11)** | Server-side `/api/assess-visual-defect`, claim token verification, fail-closed consent, fail-open submission |
-| **Routing & Distance Engine**| OSRM (Open Source Routing) | **Implemented** | Driving distance and travel ETA from workshop coordinates; Haversine banned |
-| **Localization & Fonts** | English + Hindi (`en` \| `hi`)| **Planned (Ph 12)**| Noto Sans Devanagari typography; Marathi voice transcription via Whisper |
-| **Hosting & Serverless** | Nitro / Vercel Serverless | **Implemented** | `vercel` serverless preset via `vite build` (1.30s build time) |
+| **AI Visual Diagnostics** | Google Gemini 3.5 Flash-Lite | **Implemented (Ph 11)** | Server-side `/api/assess-visual-defect`, claim token verification, fail-closed consent, fail-open submission |
+| **Routing & Distance Engine**| OSRM (Open Source Routing) | **Implemented (Ph 8 & 14)** | Registered workshop driving distance and travel ETA via OSRM; Haversine strictly banned |
+| **Localization & Fonts** | English, Hindi & Marathi (`en` \| `hi` \| `mr`) | **Implemented (Ph 12)** | Farmer Portal trilingual parity + Noto Sans Devanagari typography; canonical Whisper voice input preserved |
+| **Preventive Intelligence & Offline** | Rules Engine, SW Cache & IndexedDB Outbox | **Planned (Ph 15)** | Proposed M1–M5: hour ledger, Vidarbha calendar/alerts, 1-click packages, checklists/SW read cache, idempotent sync |
+| **Hosting & Serverless** | Nitro / Vercel Serverless | **Implemented** | `vercel` serverless preset via `vite build` (`1.32s SSR / 3.35s–3.42s client` at Ph 14 closure) |
 
 ---
 
@@ -167,9 +168,9 @@ stateDiagram-v2
 
 > [!IMPORTANT]
 > **Implementation Scope & Proposed Designs Notice**:  
-> Schemas, tables, RPCs, and RLS policies for future phases (Phases 12–16) represent **proposed engineering designs** for upcoming phases. They are not approved or finalized until their respective phase work begins. Approved product decisions are distinct from database implementation details.
+> Schemas, tables, RPCs, and RLS policies for future phases (Phase 15+ and any post-Gate-S1 work) represent **proposed engineering designs**. They are not approved or finalized until unresolved product decisions are closed and their respective phase implementation plan is approved.
 
-### 6.1 Database Tables Overview (20+ Tables)
+### 6.1 Database Tables Overview (23 Implemented Public Tables, Phases 1–14)
 
 ```mermaid
 erDiagram
@@ -178,10 +179,13 @@ erDiagram
     PROFILES ||--o{ NOTIFICATIONS : receives
     PROFILES ||--o| TECHNICIAN_PROFILES : details
     REPAIR_FACILITIES ||--o{ FACILITY_MEMBERSHIPS : employs
-    REPAIR_REQUESTS ||--o{ REPAIR_DEFECT_DIAGNOSTICS : assesses
+    REPAIR_FACILITIES ||--o{ FACILITY_BAY_RESERVATIONS : allocates
+    REPAIR_REQUESTS ||--o{ FACILITY_BAY_RESERVATIONS : holds
+    REPAIR_REQUESTS ||--o{ REPAIR_ASSIGNMENT_HISTORY : audits
     REPAIR_REQUESTS ||--o| REPAIR_DISPATCH_LOCATIONS : locates
     REPAIR_REQUESTS ||--o{ REPAIR_MESSAGES : discusses
     REPAIR_REQUESTS ||--o{ REPAIR_TIMELINE : logs
+    REPAIR_REQUESTS ||--o{ REPAIR_NOTES : annotates
     REPAIR_REQUESTS ||--o| SERVICE_HISTORY : completes
     REPAIR_REQUESTS ||--o{ SERVICE_CENTRE_PART_REQUESTS : requisitions
     SERVICE_CENTRE_PARTS ||--o{ SERVICE_CENTRE_PART_REQUESTS : supplies
@@ -190,19 +194,25 @@ erDiagram
     TECHNICIAN_PROFILES ||--o{ TECHNICIAN_REVIEWS : rates
 ```
 
-1. **Core Profiles & Auth**: `public.profiles`, `public.profile_contacts`, `public.profile_auth_secrets`.
-2. **Fleet & Facilities**: `public.equipment`, `public.repair_facilities` (Phase 13), `public.facility_memberships` (Phase 13, with `OWNER`, `MANAGER`, `TECHNICIAN` roles).
-3. **Repairs & Dispatch**: `public.repair_requests`, `public.repair_dispatch_locations`, `public.repair_timeline`, `public.repair_messages`, `public.repair_defect_diagnostics` (Phase 11).
-4. **Technicians & Reviews**: `public.technician_profiles`, `public.technician_reviews` (Phase 13).
+1. **Core Profiles & Auth**: `public.profiles`, `public.profile_contacts`, `public.profile_auth_secrets` *(Phase 10)*.
+2. **Fleet & Facilities**: `public.equipment`, `public.repair_facilities` *(Phase 13)*, `public.facility_memberships` *(Phase 13, roles `OWNER`, `MANAGER`, `TECHNICIAN`)*, `public.facility_bay_reservations` *(Phase 14)*.
+3. **Repairs & Dispatch**: `public.repair_requests` *(stores Phase 11 visual diagnostics inside `assessment` JSONB under `visualDiagnostics`, plus Phase 14 `delivery_mode`, `is_immobile`, and `drop_off_receipt_number`)*, `public.repair_dispatch_locations`, `public.repair_timeline`, `public.repair_messages`, `public.repair_notes`, `public.repair_assignment_history` *(Phase 14 M5)*, `public.quotes`, `public.quote_items`.
+4. **Technicians & Reviews**: `public.technician_profiles`, `public.technician_reviews` *(Phase 13)*.
 5. **Spare Parts Depot (Phase 9)**: `public.service_centre_parts`, `public.service_centre_part_requests`, `public.service_centre_stock_audit`, `public.service_centre_part_sales`.
 6. **Operations & History**: `public.service_history`, `public.notifications`.
 
 ### 6.2 Key Security Definer RPCs
-- `verify_diagnostic_claim_token(claim_token, repair_id)`: Validates single-use claim tokens for Gemini AI diagnostics.
-- `reset_demo_data(passphrase)`: Dual-key atomic reset restoring canonical demo personas without touching real users.
-- `confirm_service_centre_part_handoff(request_id, notes)`: Atomically decrements depot inventory with `FOR UPDATE` row locking.
-- `verify_technician_kyc(technician_id, admin_notes)`: Admin-only in-person KYC verification (Phase 13).
-- `get_session_profile()`: Parameterless profile resolution decoupled from `auth.users.id`.
+- `claim_repair_visual_diagnostic(p_repair_request_id, p_force_rescan)` & `grant_repair_visual_consent()` / `revoke_repair_visual_consent()` *(Phase 11)*: Fail-closed consent & single-use visual diagnostic claim orchestration.
+- `reset_demo_data()`: Dual-key atomic reset restoring canonical demo personas without touching real users.
+- `confirm_service_centre_part_handoff(p_request_id)`: Atomically decrements depot inventory with `FOR UPDATE` row locking *(Phase 9)*.
+- `verify_technician_kyc(p_technician_profile_id, p_document_type, p_masked_id, p_remarks)`: Admin-only in-person KYC verification *(Phase 13)*.
+- `get_session_profile()`: Parameterless profile resolution decoupled from `auth.users.id` *(Phase 10)*.
+- `reserve_workshop_bay()` / `renew_workshop_bay_reservation()` / `execute_workshop_dropoff_checkin()` / `release_cancelled_workshop_equipment()` *(Phase 14 M1/M4)*: Atomic drop-off bay occupancy & `RCP-TB-*` custody management.
+- `admin_dispatch_technician()` / `farmer_request_technician()` / `get_repair_assignment_history()` *(Phase 14 M5)*: OCC-guarded manual dispatch, reassignment & DAC-enforced audit trail.
+
+### 6.3 Proposed Delivery Sequence & Two-Layer Security Governance (`ADR-009` / `ADR-010` — Pending Project Owner Approval)
+- **Proposed Delivery Pipeline (`ADR-009` — Pending Project Owner Approval)**: `Phase 15 (Preventive & Offline)` $\rightarrow$ `Checkpoint S1 (Non-numbered Pre-Phase 16 Staging Gate, strictly separate from Phase 17: Backup Verification + Migration Compatibility Inspection + Recovery Plan + Decoupled Staging DB Catch-up [Phases 13+14+15] + Post-Migration Phase 13/14 Invariant Verification -> build:staging Deploy -> Multi-Portal Audit & Screenshots)` $\rightarrow$ `Phase 16 (Complete UI/UX Redesign & Homepage Localisation)` $\rightarrow$ `Phase 17 (Master QA, Independent Security Audit & Exclusive Prod Cutover hwdrypkvszwrcraujctw)`.
+- **Proposed Security Layers (`ADR-010` — Pending Project Owner Approval)**: Basic security (RLS, DAC, `SET search_path = ''`, `current_profile_id()`/`current_user_role()`, negative tests) continues to be enforced on every milestone (Layer 1); proposed Layer 2 adds a dedicated 13-point Independent Final Security & Privacy Audit inside Phase 17 (including legacy RPC hardening audit, e.g. `20261103120000` `search_path`, and SW/IndexedDB shared-device hygiene). Historical `SECURITY DEFINER` functions must be hardened strictly through **new forward migrations**, **never** by rewriting or editing already-applied migration history.
 
 ---
 
@@ -218,13 +228,13 @@ erDiagram
 
 ---
 
-## 8. Verification & Release Criteria
+## 8. Verification & Provisional Release Criteria
 
-- **Automated Test Suite**: 160 passing tests across 8 test suites in 1.19s (0 failures, 0 skipped, verified on 2026-11-06).
-- **Production Build**: Zero TypeScript errors, built in 1.18s SSR / 3.25s client (Vite 8.1.5 + Nitro `vercel` serverless preset, verified on 2026-11-06).
-- **Security Audit**: 100% of tables protected by RLS; zero unauthenticated leaks of farmer GPS, depot costs, or auth secrets.
-- **Free-Tier Integrity**: $0.00 spend verified; zero paid API keys required.
+- **Automated Test Suite (Historical Phase 14 Closure Baseline — Not Rerun in Docs Task)**: **430 documented passing test assertions** across **25 tracked `tests/*.test.mjs` suites** (0 failures, 0 skipped, documented at Phase 14 closure on `2026-11-09` against local PostgreSQL 17 `127.0.0.1:54332`).
+- **Production Build (Provisional Targets Pending Repeatable Baseline)**: Zero TypeScript errors, single clean build measured at `1.32s SSR / 3.35s–3.42s client` at Phase 14 closure (Vite 8.1.5 + Nitro `vercel` serverless preset); Phase 17 release criteria currently carry **provisional** targets of `< 2.0s` SSR / `< 10.0s` full clean build until repeatable baseline measurements establish final release gates.
+- **Security Audit**: 100% of public tables (`23` baseline + approved Phase 15 additions) protected by RLS; Layer 1 continuous milestone discipline + proposed Layer 2 Phase 17 Independent Final Security Audit (`ADR-010`, Pending Project Owner Approval).
+- **Free-Tier Integrity**: `$0.00` spend verified; zero paid API keys or PITR dependencies required.
 
 ---
 
-*TRD updated: 2026-11-06 — Synchronized with Master Project Architecture & Approved Decisions*
+*TRD updated: 2026-11-09 — Reconciled with Phase 14 Closure Baseline (23 Tables, `phase-15` @ `09fd6ce`), Checkpoint S1, and Two-Layer Security Governance*

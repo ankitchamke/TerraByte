@@ -7,8 +7,10 @@ import { btn, Card, ContextualBack, input, Label } from "@/components/tb";
 import {
   createEquipment,
   getFarmerEquipment,
+  PRIMARY_CROPS,
   type EquipmentRow,
   type EquipmentType,
+  type PrimaryCrop,
 } from "@/lib/services/equipment";
 import { supabase } from "@/integrations/supabase/client";
 import { fileToSmallDataUrl } from "@/lib/image";
@@ -46,6 +48,7 @@ function EquipmentList() {
     serial: "",
     hours: "0",
     photo: "",
+    primary_crop: "" as PrimaryCrop | "",
   });
 
   const loadData = useCallback(async () => {
@@ -73,9 +76,10 @@ function EquipmentList() {
       } else {
         setServiceCounts({});
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
       console.error("Failed to load equipment:", err);
-      setError(err?.message || "Failed to load equipment");
+      setError(msg || "Failed to load equipment");
     } finally {
       setLoading(false);
     }
@@ -101,13 +105,24 @@ function EquipmentList() {
         serial_number: p.data.serial,
         operating_hours: p.data.hours,
         photo_url: f.photo || null,
+        primary_crop: f.primary_crop || null,
       });
       toast.success(`${p.data.make} ${p.data.model} registered`);
       setOpen(false);
-      setF({ type: "Tractor", make: "", model: "", year: "2022", serial: "", hours: "0", photo: "" });
+      setF({
+        type: "Tractor",
+        make: "",
+        model: "",
+        year: "2022",
+        serial: "",
+        hours: "0",
+        photo: "",
+        primary_crop: "",
+      });
       await loadData();
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to register machine");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error(msg || "Failed to register machine");
     } finally {
       setSaving(false);
     }
@@ -134,10 +149,12 @@ function EquipmentList() {
                   onClick={() => setF({ ...f, type: typeKey })}
                   className={cn(
                     "h-11 rounded-xl border-2 px-4 text-sm font-semibold",
-                    f.type === typeKey ? "border-primary bg-primary text-primary-foreground" : "border-border"
+                    f.type === typeKey
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border",
                   )}
                 >
-                  {t(`equipmentTypes.${typeKey}`, typeKey)}
+                  {t(`equipmentTypes.${typeKey}`)}
                 </button>
               ))}
             </div>
@@ -179,7 +196,7 @@ function EquipmentList() {
                 onChange={(e) => setF({ ...f, hours: e.target.value })}
               />
             </div>
-            <div className="sm:col-span-2">
+            <div>
               <Label>{t("equipment.serialLabel")}</Label>
               <input
                 className={input}
@@ -187,6 +204,25 @@ function EquipmentList() {
                 value={f.serial}
                 onChange={(e) => setF({ ...f, serial: e.target.value })}
               />
+            </div>
+            <div>
+              <Label>
+                {t("phase15.primaryCrops.label")} ({t("phase15.primaryCrops.optional")})
+              </Label>
+              <select
+                className={input}
+                value={f.primary_crop}
+                onChange={(e) =>
+                  setF({ ...f, primary_crop: (e.target.value as PrimaryCrop) || "" })
+                }
+              >
+                <option value="">{t("phase15.primaryCrops.notSet")}</option>
+                {PRIMARY_CROPS.map((crop) => (
+                  <option key={crop} value={crop}>
+                    {t(`phase15.primaryCrops.${crop}`)}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
           <label className={cn(btn.ghost, "w-full cursor-pointer")}>
@@ -209,7 +245,9 @@ function EquipmentList() {
       )}
 
       {loading ? (
-        <div className="py-12 text-center text-muted-foreground">{t("dashboard.loadingMachines")}</div>
+        <div className="py-12 text-center text-muted-foreground">
+          {t("dashboard.loadingMachines")}
+        </div>
       ) : error ? (
         <Card className="text-destructive">
           <p>Failed to load equipment: {error}</p>
@@ -221,9 +259,7 @@ function EquipmentList() {
         <Card className="py-8 text-center text-muted-foreground">
           <Tractor className="mx-auto mb-2 h-10 w-10 opacity-40" />
           <p className="font-semibold text-foreground">{t("dashboard.noMachinesYet")}</p>
-          <p className="mt-1 text-sm">
-            {t("equipment.subtitle")}
-          </p>
+          <p className="mt-1 text-sm">{t("equipment.subtitle")}</p>
         </Card>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -250,7 +286,7 @@ function EquipmentList() {
                       "rounded-full px-2.5 py-1 text-xs font-semibold",
                       e.status === "Operational"
                         ? "bg-success/15 text-success"
-                        : "bg-destructive/15 text-destructive"
+                        : "bg-destructive/15 text-destructive",
                     )}
                   >
                     {e.status === "Operational" ? t("common.operational") : t("common.broken")}
@@ -260,8 +296,21 @@ function EquipmentList() {
                   {e.make} {e.model}
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  {t(`equipmentTypes.${e.type}`, e.type)} · {e.year ?? "—"} · {(e.operating_hours ?? 0).toLocaleString("en-IN")} {t("common.hrs")}
+                  {t(`equipmentTypes.${e.type}`)} · {e.year ?? "—"} ·{" "}
+                  {(e.operating_hours ?? 0).toLocaleString("en-IN")} {t("common.hrs")}
                 </p>
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {e.primary_crop && (
+                    <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground">
+                      {t(`phase15.primaryCrops.${e.primary_crop}`)}
+                    </span>
+                  )}
+                  {e.is_immobile && (
+                    <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-[11px] font-semibold text-destructive">
+                      {t("phase15.equipmentProfile.immobileBadge")}
+                    </span>
+                  )}
+                </div>
                 <p className="mt-2 font-mono text-xs text-muted-foreground">
                   {recs} {t("dashboard.serviceHistory")}
                 </p>

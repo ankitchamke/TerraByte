@@ -1,7 +1,7 @@
 # Codebase Concerns, Risks & Technical Debt
 
 **Initial Analysis Date:** 2026-11-04  
-**Governance & Baseline Refresh:** 2026-11-09 (`phase-15` @ `09fd6ce`)
+**Phase 15 M1 Implementation Refresh:** 2026-11-09 (`phase-15` working tree atop `034c377`)
 
 ## 1. Tech Debt
 
@@ -17,21 +17,21 @@
 - Impact: If the second write fails, profile metadata and contact information can fall out of sync.
 - Fix approach: Encapsulate profile and contact updates in an atomic PostgreSQL stored procedure (e.g. `update_user_profile_and_contacts()`).
 
-**Accumulated SQL Migration Footprint & Remote Staging Lag:**
-- Issue: `supabase/migrations/` now holds **46 tracked forward migration files** (spanning Phases 1–14). Crucially, remote Staging (`ubqgvhcfmrvnmrbllcom`) is only migrated through **Phase 12 (`20261106153000`)**, whereas **Phase 13 (`20261106160000`)** and **Phase 14 (6 files: `20261108*`–`20261109*`)** have been verified solely against local PostgreSQL 17 (`127.0.0.1:54332`). Furthermore, `20261106153000_phase12_staging_reset_demo_rpc_pair_auth.sql` contains staging demo account UUID/email bindings unsuitable for Production (`hwdrypkvszwrcraujctw`).
-- Files: `supabase/migrations/*.sql`
-- Impact: Deploying Phase 15+ frontend bundles to staging without first catching up Phase 13 + Phase 14 + Phase 15 schemas causes PostgREST RPC/table failures; pushing un-scrubbed demo UUIDs to Production would pollute production routines.
-- Fix approach: Under proposed **Checkpoint S1 (`ADR-009` — Pending Project Owner Approval)**, keep staging exposure strictly separate from Phase 17 (with production migration `hwdrypkvszwrcraujctw` reserved exclusively for Phase 17) and decouple DB migrations on `ubqgvhcfmrvnmrbllcom` (`Batch A` Phase 13+14 catch-up before `Batch B` Phase 15) from `build:staging` app deployment, enforcing four mandatory pre/post safety prerequisites: **(1) verified logical `pg_dump` backup** (non-empty/restorable + baseline counts), **(2) pre-execution migration compatibility inspection**, **(3) prepared recovery plan**, and **(4) post-migration Phase 13/14 invariant verification** (`check_table_rls()`, facility/membership/KYC/bay/immobile/receipt/dispatch DAC & OCC checks). Keep `20261106153000` staging-only and audit/scrub production scripts in Phase 17 (`STATE.md` #16).
+**Accumulated SQL Migration Footprint, Remote Staging Lag & Drift Masks:**
+- Issue: `supabase/migrations/` holds **47 tracked forward migration files** (`46` Phases 1–14 baseline files repaired for clean-install compatibility via Stage 1 Option B + **`20261110000000_phase15_m1_hours_lifecycle_auth.sql`**). Remote Staging (`ubqgvhcfmrvnmrbllcom`) is **last known/inferred to sit at Phase 12 (`20261106153000`)** (pending M6 read-only live `schema_migrations` ledger inspection), whereas **Phase 13 (`20261106160000`)**, **Phase 14 (6 files)**, and **Phase 15 M1** exist locally only. Several services (`facilities.ts`, `technicians.ts`, `reviews.ts`, `auth.ts`) show explicit migration-pending fallbacks, while `facility-capacity.ts` (`isMigrationPending()`) silently masks missing Phase 14 capacity tables/RPCs with synthetic 4-bay responses; `20261106153000` contains staging-only demo UUID pairs unsuitable for Production (`hwdrypkvszwrcraujctw`).
+- Files: `supabase/migrations/*.sql`, `src/lib/services/{facilities,facility-capacity,technicians,reviews}.ts`
+- Impact: Deploying Phase 15+ frontend bundles to staging without catch-up migrations causes workshop/KYC/review/hour-ledger failures or silent capacity masks; hosted `auth.users` trigger ownership for `on_auth_user_created` also requires verification before remote staging/production DDL application (`20261110000000` restores `on_auth_user_created` cleanly on local PG17).
+- Fix status & remaining work: Phase 15 **M1 (COMPLETED & LOCALLY VERIFIED ON PG17)** eliminated client `equipment.update({ status })` and `declineRepairRequest()` (`technician_id = NULL`) via `OWNER TO postgres` server-authoritative lifecycle RPCs (`create_breakdown_repair_request`, `complete_repair`, `cancel_repair_request`, `approve_repair_cancellation`, `decline_repair_request`, plus M1-hardened `submit_workshop_dropoff_repair` [`BLK-B01`]), revoked ALL technician `UPDATE` RLS & protected column/`service_role` DAC on `equipment`, enforced `equipment -> repair_facilities -> repair_requests -> child` canonical total lock order (`B3`), separated `SECURITY INVOKER` 3-layer `terrabyte.equipment_op` guard triggers from `OWNER TO postgres` `SECURITY DEFINER` RPCs/sync triggers (`B2`), hardened multi-repair `fn_sync_equipment_immobility()` + full `delete_user_account()` FK graph + `repair_request_id`-scoped `reset_demo_data()`, tightened `repair_notes`/`repair_timeline` `INSERT` RLS, and restored `on_auth_user_created` (`Strategy B`); **M6 (Environment Reconciliation & Release Migration — PENDING)**, sharing **one cumulative staging rollout** with proposed **Checkpoint S1 (`ADR-009` — Pending Approval)**, will verify hosted `auth.users` trigger ownership, test drift-clone replay, run read-only live `schema_migrations` inspection + verified `pg_dump` backup + recovery plan before Batch A + Batch B staging apply, clear drift masks, and prepare the scrubbed Phase 17 cutover package while keeping Production (`hwdrypkvszwrcraujctw`) untouched until **Phase 17**. Pre-existing Phase 13 `BLK-B04` (`guard_technician_profile_mutation()` ownership mismatch) remains tracked outside M1 for M6/Phase 17.
 
 ---
 
 ## 2. Known Bugs & Operational Fragilities
 
-**Premature Offline Sync Claim in Shell Banner:**
-- Symptoms: When offline, the global `Shell` header (`src/components/tb.tsx#L429-L433`) currently renders `"Offline — your entries are saved on this phone and will sync when signal returns"` for non-farmer roles even before Phase 15 M4/M5 IndexedDB queueing and background replay are implemented.
-- Files: `src/components/tb.tsx`, `src/lib/i18n/dictionaries/`
-- Impact: Could mislead technicians in low-signal Vidarbha fields into thinking offline entries are persisted for automatic replay prior to M5 completion.
-- Fix approach: Align banner honesty immediately in Phase 15 M4/M5 and verify across **Checkpoint S1** and **Phase 16** state polish.
+**Premature Offline Sync Claim in Shell Banner & Mock Job Contamination:**
+- Symptoms: When offline, the global `Shell` header (`src/components/tb.tsx#L429-L433`) currently renders `"Offline — your entries are saved on this phone and will sync when signal returns"` for all non-farmer roles prior to M4/M5 implementation. Separately, `src/routes/technician/job/$id.tsx` (`L177-L249`, `L354-L367`) silently falls back to static `tb.repairs` fixtures when live queries reject/omit quotes and checks `profile?.role === "service_centre"` (`L331`) instead of `"admin"`.
+- Files: `src/components/tb.tsx`, `src/routes/technician/job/$id.tsx`, `src/lib/i18n/dictionaries/`
+- Impact: Misleads technicians/admins today and risks blending real offline technician caches with stale mock fixtures during M4/M5 sync.
+- Fix approach: Per Approved Decision **D7** (initial offline sync strictly bounded to Technician Workbench checklists and notes — `UPSERT_CHECKLIST_ITEM` & `ADD_REPAIR_NOTE`, excluding diagnosis findings; breakdowns/hours/quotes/handover online-only), Phase 15 **M4–M5** updates `Shell` copy per role, isolates offline technician snapshots cleanly in profile-partitioned IndexedDB, eliminates `tb.repairs` mock contamination, tightens legacy `repair_notes` & `repair_timeline` `INSERT` RLS while enforcing uniform `'REQUESTED'` lock across checklists/notes/hours, and verifies across M6 / Gate S1 and Phase 16.
 
 **Public OSRM Rate Throttling:**
 - Symptoms: Occasional HTTP 429 or timeout errors when calculating route estimates for field technician dispatches.
@@ -53,10 +53,10 @@
 
 ## 3. Security Considerations & Privacy Boundaries
 
-**Offline Cache, Service Worker & Shared-Device Privacy (Phase 15 Risk Surface):**
-- Risk: Rural field technicians and farmers often share mobile devices; naive Service Worker (`public/sw.js`) or IndexedDB caching could leak another user's cached repair tickets, customer contact details, or queued mutations across logins or demo resets.
-- Files: Future Phase 15 M4/M5 SW/IndexedDB modules, `src/components/tb.tsx`
-- Mitigation plan: Partition IndexedDB/SW caches strictly by `profile_id`, purge all cached entries and queued items on logout/user switch/`reset_demo_data()`, exclude auth secrets (`profile_auth_secrets`) and unassigned GPS, enforce Layer 1 negative tests in Phase 15 M4/M5, and verify in Phase 17 Security Audit (#9–#10).
+**Offline Cache, Service Worker & Shared-Device Privacy (Phase 15 M4/M5 Surface):**
+- Risk: Rural field technicians and farmers often share mobile devices; naive Service Worker (`public/sw.js`) or IndexedDB caching could leak another user's cached repair tickets, customer contact details, or queued mutations across logins, demo resets, or account deletions.
+- Files: Future Phase 15 M4/M5 SW/IndexedDB modules, `src/lib/auth.ts`, `src/lib/services/profile.ts`, `src/routes/profile.tsx`, `src/components/tb.tsx`
+- Mitigation plan: Partition IndexedDB/SW caches strictly by `profileId` for **Technician Workbench only** (`D7`, outbox strictly `UPSERT_CHECKLIST_ITEM` + `ADD_REPAIR_NOTE`, fail-closed cross-actor/cross-repair duplicate `client_mutation_id` rejection with zero payload disclosure, 90-day post-terminal `r.status_since` bounded `LIMIT 500` receipt pruning leaving terminal repairs fail-closed and preserving permanent checklists/notes/timeline/service history), purge all cached entries and queued items on `signOut()`, user/profile switch, demo-ID-scoped `reset_demo_data()`, AND in browser client immediately after `delete_user_account()` succeeds, exclude SSR auth HTML/`/api/*`/`profile_auth_secrets`/unassigned GPS, enforce `NEEDS_REVIEW` conflict isolation without cross-tech transfer (`D8`), run Layer 1 negative tests in Phase 15 M4/M5, and verify in Phase 17 Security Audit (#9–#10).
 
 **Legacy `SECURITY DEFINER` Search-Path Drift:**
 - Risk: Newer Phase 14 RPCs enforce hardened `SET search_path = ''`, whereas certain earlier historical migrations (e.g. `20261103120000_phase11_visual_defect_diagnostics.sql` line 23) use `set search_path = public, pg_temp`.
@@ -117,9 +117,9 @@
 
 ## 7. Deferred Features (Phase 15 Near-Term vs. Post-Hackathon)
 
-Capabilities actively queued for **Phase 15 (Pending Product Sign-Off & Plan Approval)**:
-- **Machinery Operating-Hour Tracking, Vidarbha Crop Advisory Alerts & Preventive Service Packages** (*Phase 15 Proposed M1–M3*).
-- **Offline Field Reliability — Service Worker Read Cache & IndexedDB Idempotent Mutation Sync** (*Phase 15 Proposed M4–M5; currently `public/sw.js` does not exist and offline writes are not yet persisted*).
+Capabilities across **Phase 15 (`D1–D10`, Option A, `'REQUESTED'` Restriction & `decline_repair_request()` Approved; [`PHASE15_IMPLEMENTATION_PLAN.md`](../../docs/audits/phase-15/PHASE15_IMPLEMENTATION_PLAN.md))**:
+- **Implemented in M1 (`COMPLETED & LOCAL PG17 VERIFIED`)**: Machinery operating-hour ledger (`equipment_hour_logs`, `equipment_hour_corrections`), Option A & `'REQUESTED'` pre-acceptance lock, server lifecycle & `decline_repair_request()` + `submit_workshop_dropoff_repair()` (`BLK-B01`) RPCs, 3-layer `terrabyte.equipment_op` & `equipment` DAC/RLS hardening, bidirectional Admin moderation w/ `METER_REPLACEMENT` evidence, `baseline_hours` / multi-repair `fn_sync_equipment_immobility()`, full FK-ordered `delete_user_account()` / demo-scoped `reset_demo_data()`, tightened `repair_notes` & `repair_timeline` `INSERT` RLS, Strategy B `on_auth_user_created` restoration, and Farmer/Tech/Admin EN/HI/MR UI. *(Online `addRepairNote()`, `technician/job/$id.tsx`, and `tb-store.ts` `'REQUESTED'` guards already enforced; `Shell` banner & SW/IndexedDB offline sync await M4–M5.)*
+- **Pending in Phase 15 M2–M6 (`NOT STARTED`)**: Vidarbha Crop Calendar & Provisional Inactive-by-Default Preventive Alerts (`M2`, pending OEM/ICAR & agronomy docs), Curated 1-Click Immediate Preventive Packages (`M3`), Technician Structured Checklists & SW/IndexedDB Read Cache (`M4`, including removing `tb.repairs` mock leakage & role typo in `technician/job/$id.tsx`), Idempotent Offline Sync (`M5`, bounded to `UPSERT_CHECKLIST_ITEM` + `ADD_REPAIR_NOTE`, excluding diagnosis findings; duplicate-ID isolation, 90d `r.status_since` pruning & accurate `Shell` banner), and Environment Reconciliation (`M6`, including hosted `auth.users` trigger gate & `BLK-B04` reconciliation) (*`public/sw.js` does not exist yet*).
 
 Capabilities deliberately deferred **Post-Hackathon**:
 1. **Integrated Payment Processing (UPI / Razorpay Escrow):** Offline cash/receipt clearance implemented in Phase 13; payment gateway integration remains deferred.
@@ -136,9 +136,9 @@ Capabilities deliberately deferred **Post-Hackathon**:
 - What's not tested in Node runner: Real browser DOM interactions, modal focus traps, `PrototypeStatusCard` (`src/components/prototype-status-card.tsx` still lists already-shipped features like doorstep repair and technician certification as *"Still under development"*), and end-to-end staging flows (`Deferred M2-QA-01..04`).
 - Files: `src/components/*.tsx`, `src/routes/**/*.tsx`, `src/routes/service-centre.tsx` (`/service-centre` redirects to `/admin/*`)
 - Risk: Missing UI triggers, responsive breakages (`320px–375px`), or hydration mismatches could persist until late release.
-- Historical coverage baseline: **430 documented automated test assertions across 25 tracked `tests/*.test.mjs` files** verified at Phase 14 closure (covering DB contracts, live PostgreSQL 17 integration, RLS/DAC security, routing, and pure domain logic; **not rerun** during this documentation governance update).
-- Mitigation path: **Proposed Checkpoint S1 (`ADR-009` — Pending Project Owner Approval; strictly separate from Phase 17)** audits every staged Farmer/Technician/Service Centre/Admin screen under mandatory staging migration safety prerequisites and captures full screenshots prior to **Phase 16** redesign; **Phase 17** executes real-browser regression, `Deferred M2-QA-01..04`, the proposed 13-point Independent Security Audit (`ADR-010`, Pending Approval), and holds exclusive authority over production migrations (`hwdrypkvszwrcraujctw`).
+- Verified local test coverage: **443 automated test assertions across 27 tracked `tests/*.test.mjs` files** verified post-M1 against both clean `#01..#46 -> M1` PG17 and upgrade-path PG17 (covering DB contracts, live PG17 integration, RLS/DAC security, 3-layer GUC matrix `(a)–(g)`, Strategy B auth registration, routing, i18n, and pure domain logic).
+- Mitigation path: **Proposed Checkpoint S1 (`ADR-009` — Pending Project Owner Approval, gating M6/S1 staging rollout only; strictly separate from Phase 17)** audits every staged Farmer/Technician/Service Centre/Admin screen under mandatory staging migration safety prerequisites (`pg_dump` backup, read-only live ledger check, recovery plan, `32`-table dynamic RLS verification, and hosted `auth.users` trigger ownership gate) and captures full screenshots prior to **Phase 16** redesign; **Phase 17** executes real-browser regression, `Deferred M2-QA-01..04`, the proposed 13-point Independent Security Audit (`ADR-010`, Pending Approval at the security-governance gate), and holds exclusive authority over production migrations (`hwdrypkvszwrcraujctw`).
 
 ---
 
-*Concerns audit refreshed: 2026-11-09 (`phase-15` @ `09fd6ce`)*
+*Concerns audit refreshed: 2026-11-09 (`phase-15` working tree atop `034c377` — Synchronized with **Phase 15 Milestone M1 Completion [`443 / 443` tests across `27` suites]**; `M2–M6` Pending, `ADR-009` & `ADR-010` Pending Approval)*

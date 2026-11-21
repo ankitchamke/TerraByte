@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Card, DemoTag, StatusPill } from "@/components/tb";
+import { HourGovernancePanel } from "@/components/admin/hour-governance-panel";
 import { ago } from "@/lib/tb-store";
 import { useAuth } from "@/lib/auth";
 import { meta } from "@/lib/seo";
@@ -732,6 +733,8 @@ function Admin() {
           </tbody>
         </table>
       </div>
+
+      <HourGovernancePanel />
     </>
   )}
 </div>

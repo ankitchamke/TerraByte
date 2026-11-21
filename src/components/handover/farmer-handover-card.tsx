@@ -181,7 +181,11 @@ export function FarmerHandoverCard({ repair, onUpdate, className }: FarmerHandov
                     {pickupLocation.counter_address || pickupLocation.address}
                   </p>
                 )}
-                {(pickupLocation.counter_phone || pickupLocation.phone) && (
+                {Boolean(
+                  (pickupLocation.counter_phone || pickupLocation.phone) &&
+                  (pickupLocation.counter_phone || pickupLocation.phone)?.trim().toUpperCase() !==
+                    "REDACTED",
+                ) && (
                   <div className="flex items-center gap-1.5 pt-1 text-foreground">
                     <Phone className="h-3.5 w-3.5 text-muted-foreground" />
                     <span>

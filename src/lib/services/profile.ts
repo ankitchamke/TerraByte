@@ -175,14 +175,20 @@ export async function getTechnicianWorkshopDetails(): Promise<{
     );
 
     if (!rpcError && rpcData) {
-      const parsed = typeof rpcData === "string" ? JSON.parse(rpcData as string) : rpcData;
+      const parsed = (typeof rpcData === "string" ? JSON.parse(rpcData) : rpcData) as Record<
+        string,
+        unknown
+      > | null;
       return {
-        workshop_name: (parsed as any).workshop_name || "",
-        phone: (parsed as any).phone || null,
+        workshop_name: typeof parsed?.workshop_name === "string" ? parsed.workshop_name : "",
+        phone: typeof parsed?.phone === "string" ? parsed.phone : null,
       };
     }
   } catch (rpcErr) {
-    console.warn("[TerraByte] Warning: RPC get_technician_workshop_profile failed, falling back:", rpcErr);
+    console.warn(
+      "[TerraByte] Warning: RPC get_technician_workshop_profile failed, falling back:",
+      rpcErr,
+    );
   }
 
   // 2. Fallback for environments where RPC is not yet registered
@@ -216,6 +222,27 @@ export async function getTechnicianWorkshopDetails(): Promise<{
   return tech ? { workshop_name: tech.workshop_name, phone: null } : null;
 }
 
+export type AccountDeletionBlockedCode =
+  | "FACILITY_OWNERSHIP_TRANSFER_REQUIRED"
+  | "FACILITY_ACTIVE_REPAIRS_EXIST"
+  | "FACILITY_UNRELEASED_CUSTODY_EXISTS"
+  | "FACILITY_ACTIVE_RESERVATIONS_EXIST"
+  | "FACILITY_SOLO_CLOSURE_REQUIRED"
+  | "CANNOT_DELETE_FACILITY_OWNER"
+  | "ACTIVE_REPAIRS_IN_PROGRESS";
+
+export class AccountDeletionBlockedError extends Error {
+  code: AccountDeletionBlockedCode;
+  redirectTo?: string;
+
+  constructor(message: string, code: AccountDeletionBlockedCode, redirectTo?: string) {
+    super(message);
+    this.name = "AccountDeletionBlockedError";
+    this.code = code;
+    this.redirectTo = redirectTo;
+  }
+}
+
 /**
  * Permanently deletes or anonymizes the authenticated user's account via the secure RPC.
  * Automatically checks active repair restrictions, demo status, and unlinks/purges credentials.
@@ -226,22 +253,85 @@ export async function deleteUserAccount(): Promise<void> {
   if (error) {
     console.error("[TerraByte] Account deletion error:", error);
     const msg = error.message || "";
-    if (msg.includes("active repair requests in progress")) {
-      throw new Error(
-        "Cannot delete your account while you have active repair requests in progress. Please complete or cancel all open repairs before deleting your account.",
+
+    if (msg.includes("FACILITY_OWNERSHIP_TRANSFER_REQUIRED")) {
+      throw new AccountDeletionBlockedError(
+        "You cannot delete your account while you own a workshop with active teammates. Please transfer ownership or remove active members in Technician Portal before proceeding.",
+        "FACILITY_OWNERSHIP_TRANSFER_REQUIRED",
+        "/technician",
       );
     }
+
+    if (msg.includes("FACILITY_ACTIVE_REPAIRS_EXIST")) {
+      throw new AccountDeletionBlockedError(
+        "Cannot delete your account while your workshop facility has active repair requests. Please complete, cancel, or reroute all open repairs before proceeding.",
+        "FACILITY_ACTIVE_REPAIRS_EXIST",
+        "/technician",
+      );
+    }
+
+    if (msg.includes("FACILITY_UNRELEASED_CUSTODY_EXISTS")) {
+      throw new AccountDeletionBlockedError(
+        "Cannot delete your account while your workshop has unreleased equipment custody. Please confirm physical release of all checked-in machinery before proceeding.",
+        "FACILITY_UNRELEASED_CUSTODY_EXISTS",
+        "/technician",
+      );
+    }
+
+    if (msg.includes("FACILITY_ACTIVE_RESERVATIONS_EXIST")) {
+      throw new AccountDeletionBlockedError(
+        "Cannot delete your account while your workshop has active bay reservations. Please release, cancel, or wait for reservations to expire before proceeding.",
+        "FACILITY_ACTIVE_RESERVATIONS_EXIST",
+        "/technician",
+      );
+    }
+
+    if (msg.includes("FACILITY_SOLO_CLOSURE_REQUIRED")) {
+      throw new AccountDeletionBlockedError(
+        "As a workshop facility owner, you must close your workshop before deleting your account. Please visit Technician Portal -> Manage Workshop -> Governance to close your workshop permanently.",
+        "FACILITY_SOLO_CLOSURE_REQUIRED",
+        "/technician",
+      );
+    }
+
+    if (
+      msg.includes("CANNOT_DELETE_FACILITY_OWNER") ||
+      msg.includes("23503") ||
+      msg.includes("violates foreign key constraint")
+    ) {
+      throw new AccountDeletionBlockedError(
+        "Cannot delete your account while registered as a workshop facility owner. Please manage or close your workshop in Technician Portal first.",
+        "CANNOT_DELETE_FACILITY_OWNER",
+        "/technician",
+      );
+    }
+
+    if (
+      msg.includes("active repair requests in progress") ||
+      msg.includes("active repair requests or jobs in progress") ||
+      msg.includes("ACTIVE_REPAIRS_IN_PROGRESS")
+    ) {
+      throw new AccountDeletionBlockedError(
+        "Cannot delete your account while you have active repair requests or jobs in progress. Please complete or cancel all open repairs before deleting your account.",
+        "ACTIVE_REPAIRS_IN_PROGRESS",
+      );
+    }
+
     if (msg.includes("assigned to active repair jobs")) {
-      throw new Error(
+      throw new AccountDeletionBlockedError(
         "Cannot delete your account while you are assigned to active repair jobs. Please complete or resolve all open jobs before deleting your account.",
+        "ACTIVE_REPAIRS_IN_PROGRESS",
       );
     }
+
     if (msg.includes("Demo evaluation accounts cannot be deleted")) {
       throw new Error("Demo evaluation accounts cannot be deleted.");
     }
+
     if (msg.includes("administrator accounts cannot be self-deleted")) {
       throw new Error("Service Centre administrator accounts cannot be self-deleted.");
     }
+
     throw new Error(error.message || "Failed to delete account. Please try again.");
   }
 

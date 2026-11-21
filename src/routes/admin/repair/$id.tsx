@@ -288,6 +288,9 @@ function AdminRepair() {
     tahsil: string;
     phone?: string | null;
     owner_name?: string | null;
+    operating_hours?: unknown;
+    drop_off_approved?: boolean;
+    is_active?: boolean;
   } | null>(null);
   const [reservationDetail, setReservationDetail] = useState<{
     id: string;
@@ -349,11 +352,10 @@ function AdminRepair() {
           const [facRes, resRes] = await Promise.all([
             supabase
               .from("repair_facilities")
-              .select("id, name, village, tahsil, phone, owner_name")
+              .select("id, name, village, tahsil, operating_hours, drop_off_approved, is_active")
               .eq("id", realRepair.facility_id)
               .maybeSingle()
-              .then((x) => x.data)
-              .catch(() => null),
+              .then((x) => x.data),
             supabase
               .from("facility_bay_reservations")
               .select("id, status, expires_at, renewal_count")

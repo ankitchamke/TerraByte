@@ -31,7 +31,7 @@ USING (
   EXISTS (
     SELECT 1 FROM public.profiles p
     WHERE (p.auth_user_id = auth.uid() OR p.id = auth.uid())
-      AND p.role IN ('admin', 'service_centre')
+      AND p.role::text IN ('admin', 'service_centre')
   )
   OR
   -- Assigned technician can update their own repair's requests
@@ -46,7 +46,7 @@ WITH CHECK (
   EXISTS (
     SELECT 1 FROM public.profiles p
     WHERE (p.auth_user_id = auth.uid() OR p.id = auth.uid())
-      AND p.role IN ('admin', 'service_centre')
+      AND p.role::text IN ('admin', 'service_centre')
   )
   OR
   EXISTS (

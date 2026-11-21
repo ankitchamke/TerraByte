@@ -76,6 +76,11 @@ import {
   getRepairNotes,
   type RepairNoteWithAuthor,
 } from "@/lib/services/repair-notes";
+import {
+  recordEquipmentHours,
+  requestEquipmentHourCorrection,
+} from "@/lib/services/equipment";
+import { useTranslation } from "@/lib/i18n";
 import { QuoteComparison } from "@/components/quote-comparison";
 import { RepairChat } from "@/components/repair-chat";
 import { PartsPickupCard } from "@/components/parts-pickup-card";
@@ -152,6 +157,7 @@ function toQuoteView(q: QuoteDetail): Quote {
 }
 
 function Job() {
+  const { t } = useTranslation();
   const { id } = Route.useParams();
   const { profile, ready } = useAuth();
   const nav = useNavigate();
@@ -735,38 +741,65 @@ function Job() {
         </div>
       </Card>
 
-      {r.status === "REQUESTED" &&
-        (declineOpen ? (
-          <DeclineBox
-            repairId={r.id}
-            onDone={() => nav({ to: "/technician" })}
-            onCancel={() => setDeclineOpen(false)}
-          />
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
-            <button onClick={() => setDeclineOpen(true)} className={btn.ghost}>
-              Decline job
-            </button>
-            <button
-              disabled={accepting}
-              onClick={async () => {
-                setAccepting(true);
-                try {
-                  await acceptRepairRequest(r.id);
-                  toast.success("Job accepted. Farmer notified.");
-                  await loadData();
-                } catch (err: any) {
-                  toast.error(err?.message || "Failed to accept job");
-                } finally {
-                  setAccepting(false);
-                }
-              }}
-              className={cn(btn.primary, "h-14 text-lg disabled:opacity-50")}
-            >
-              {accepting ? "Accepting…" : "Accept job"}
-            </button>
+      {r.status === "REQUESTED" && (
+        <div className="space-y-3">
+          <div className="flex items-start gap-2.5 rounded-2xl border border-warning/40 bg-warning/10 p-4 text-xs">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-warning-foreground" />
+            <div className="space-y-0.5">
+              <p className="font-bold text-warning-foreground">
+                {t("phase15.preAcceptanceLock.title")}
+              </p>
+              <p className="text-muted-foreground">{t("phase15.preAcceptanceLock.description")}</p>
+            </div>
           </div>
-        ))}
+          {declineOpen ? (
+            <DeclineBox
+              repairId={r.id}
+              onDone={() => nav({ to: "/technician" })}
+              onCancel={() => setDeclineOpen(false)}
+            />
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={() => setDeclineOpen(true)} className={btn.ghost}>
+                Decline job
+              </button>
+              <button
+                disabled={accepting}
+                onClick={async () => {
+                  setAccepting(true);
+                  try {
+                    await acceptRepairRequest(r.id);
+                    toast.success("Job accepted. Farmer notified.");
+                    await loadData();
+                  } catch (err: unknown) {
+                    const msg = err instanceof Error ? err.message : String(err);
+                    toast.error(msg || "Failed to accept job");
+                  } finally {
+                    setAccepting(false);
+                  }
+                }}
+                className={cn(btn.primary, "h-14 text-lg disabled:opacity-50")}
+              >
+                {accepting ? "Accepting…" : "Accept job"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {e &&
+        isUuid(r.id) &&
+        r.technician_id === profile?.id &&
+        ["ACCEPTED", "QUOTE_PENDING", "QUOTE_REVISED", "IN_PROGRESS", "WAITING_FOR_PARTS"].includes(
+          r.status,
+        ) && (
+          <TechnicianHoursCard
+            equipmentId={e.id}
+            currentHours={e.operating_hours ?? 0}
+            repairId={r.id}
+            onUpdated={loadData}
+          />
+        )}
 
       <AssessmentCard r={adaptedRepair} />
 
@@ -2386,6 +2419,148 @@ function Waiting({
           : hasPendingQuote
             ? "Parts received — Awaiting farmer approval"
             : "Parts received — Resume repair"}
+      </button>
+    </Card>
+  );
+}
+
+function TechnicianHoursCard({
+  equipmentId,
+  currentHours,
+  repairId,
+  onUpdated,
+}: {
+  equipmentId: string;
+  currentHours: number;
+  repairId: string;
+  onUpdated: () => Promise<void>;
+}) {
+  const { t } = useTranslation();
+  const [hoursInput, setHoursInput] = useState(String(currentHours));
+  const [notes, setNotes] = useState("");
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    setHoursInput(String(currentHours));
+  }, [currentHours]);
+
+  const parsedHours = hoursInput.trim() === "" ? NaN : Number(hoursInput.trim());
+  const isDownward =
+    Number.isInteger(parsedHours) && parsedHours >= 0 && parsedHours < currentHours;
+
+  const handleSave = async () => {
+    if (submitting) return;
+    if (!Number.isInteger(parsedHours) || parsedHours < 0 || parsedHours > 100000) {
+      toast.error("Operating hours must be a whole number between 0 and 100,000.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      if (isDownward) {
+        if (reason.trim().length < 10) {
+          toast.error("Enter a downward correction reason (at least 10 characters).");
+          setSubmitting(false);
+          return;
+        }
+        await requestEquipmentHourCorrection({
+          equipmentId,
+          proposedHours: parsedHours,
+          reason: reason.trim(),
+          repairRequestId: repairId,
+        });
+        toast.success(t("phase15.hourLogging.correctionSuccess"));
+        setReason("");
+      } else {
+        await recordEquipmentHours({
+          equipmentId,
+          recordedHours: parsedHours,
+          repairRequestId: repairId,
+          notes: notes.trim() || null,
+        });
+        toast.success(t("phase15.hourLogging.logSuccess"));
+        setNotes("");
+      }
+      await onUpdated();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error(msg || "Failed to record operating hours");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Card className="space-y-3 border-primary/30">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-base font-bold">
+          <Clock className="h-4 w-4 text-primary" />
+          {t("phase15.hourLogging.techCardTitle")}
+        </h2>
+        <span className="font-mono text-xs text-muted-foreground">
+          {t("phase15.hourLogging.currentMeter")}:{" "}
+          <strong className="text-foreground">{currentHours.toLocaleString("en-IN")} hrs</strong>
+        </span>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <Label>{t("phase15.hourLogging.hoursInputLabel")}</Label>
+          <input
+            className={input}
+            inputMode="numeric"
+            value={hoursInput}
+            onChange={(ev) => setHoursInput(ev.target.value)}
+          />
+        </div>
+        {!isDownward && (
+          <div>
+            <Label>{t("phase15.hourLogging.notesLabel")}</Label>
+            <input
+              className={input}
+              maxLength={250}
+              placeholder={t("phase15.hourLogging.notesPlaceholder")}
+              value={notes}
+              onChange={(ev) => setNotes(ev.target.value)}
+            />
+          </div>
+        )}
+      </div>
+
+      {isDownward && (
+        <div className="space-y-2 rounded-xl border border-warning/40 bg-warning/10 p-3">
+          <p className="text-xs font-semibold text-warning-foreground">
+            {t("phase15.hourLogging.correctionModeHint")}
+          </p>
+          <div>
+            <Label>{t("phase15.hourLogging.correctionReasonLabel")}</Label>
+            <textarea
+              rows={2}
+              maxLength={500}
+              className={input}
+              placeholder={t("phase15.hourLogging.correctionReasonPlaceholder")}
+              value={reason}
+              onChange={(ev) => setReason(ev.target.value)}
+            />
+          </div>
+        </div>
+      )}
+
+      <button
+        type="button"
+        disabled={submitting}
+        onClick={() => void handleSave()}
+        className={cn(
+          isDownward ? btn.amber : btn.primary,
+          "h-11 w-full sm:w-auto disabled:opacity-50",
+        )}
+      >
+        {submitting
+          ? t("phase15.hourLogging.submittingButton")
+          : isDownward
+            ? t("phase15.hourLogging.submitCorrectionButton")
+            : t("phase15.hourLogging.submitButton")}
       </button>
     </Card>
   );

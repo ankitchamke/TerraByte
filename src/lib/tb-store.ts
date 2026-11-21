@@ -1120,10 +1120,15 @@ export const actions = {
     });
   },
   addNote(id: string, text: string) {
-    patchRepair(id, (r) => ({
-      notes: [...r.notes, { at: Date.now(), text }],
-      timeline: tl(r, { status: "NOTE", by: "technician", note: text }),
-    }));
+    patchRepair(id, (r) => {
+      if (["REQUESTED", "CANCELLATION_REQUESTED", "COMPLETED", "CANCELLED"].includes(r.status)) {
+        return {};
+      }
+      return {
+        notes: [...r.notes, { at: Date.now(), text }],
+        timeline: tl(r, { status: "NOTE", by: "technician", note: text }),
+      };
+    });
   },
   complete(id: string, notes: string, photo?: string) {
     set((s) => {

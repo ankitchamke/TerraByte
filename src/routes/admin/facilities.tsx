@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
+  AlertCircle,
   Building2,
   CheckCircle2,
   Clock,
@@ -114,12 +115,14 @@ function FacilitiesManagement() {
   const totalBays = facilities.reduce((acc, f) => acc + (f.max_equipment_capacity || 4), 0);
   const uniqueTahsils = new Set(facilities.map((f) => f.tahsil)).size;
 
+  /* eslint-disable @typescript-eslint/no-explicit-any */
   if (
     !authLoading &&
     profile &&
     profile.role !== "admin" &&
     (profile as any).role !== "service_centre"
   ) {
+    /* eslint-enable @typescript-eslint/no-explicit-any */
     return (
       <div className="space-y-6">
         <ContextualBack to="/admin" label="Repair operations" />
@@ -248,7 +251,14 @@ function FacilitiesManagement() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-lg font-bold">{fac.name}</h2>
-                      {fac.drop_off_approved ? (
+                      {!fac.is_active ? (
+                        <Badge
+                          variant="outline"
+                          className="border-muted-foreground/40 bg-muted/40 text-muted-foreground text-xs gap-1 font-semibold"
+                        >
+                          <AlertCircle className="h-3 w-3" /> Closed / Inactive
+                        </Badge>
+                      ) : fac.drop_off_approved ? (
                         <Badge className="bg-success text-success-foreground text-xs gap-1">
                           <CheckCircle2 className="h-3 w-3" /> Approved Drop-Off Point
                         </Badge>
@@ -268,14 +278,16 @@ function FacilitiesManagement() {
                     <div className="text-right">
                       <p className="text-xs font-semibold leading-none">Public Drop-Off</p>
                       <p className="text-[11px] text-muted-foreground">
-                        {fac.drop_off_approved
-                          ? "Approved & routing enabled"
-                          : "Disabled (Field only)"}
+                        {!fac.is_active
+                          ? "Workshop permanently closed"
+                          : fac.drop_off_approved
+                            ? "Approved & routing enabled"
+                            : "Disabled (Field only)"}
                       </p>
                     </div>
                     <Switch
                       checked={fac.drop_off_approved}
-                      disabled={isUpdating}
+                      disabled={isUpdating || !fac.is_active}
                       onCheckedChange={(checked) => void handleToggleDropOff(fac, checked)}
                       aria-label={`Toggle public drop-off approval for ${fac.name}`}
                     />
@@ -286,20 +298,28 @@ function FacilitiesManagement() {
                 <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
                   <div className="rounded-xl border border-border/60 bg-muted/20 p-2.5 space-y-0.5">
                     <span className="text-muted-foreground">Current Owner</span>
-                    <p className="font-semibold text-foreground truncate">{fac.owner_name}</p>
+                    <p className="font-semibold text-foreground truncate">
+                      {!fac.is_active && (!fac.owner_name || fac.owner_name === "Unassigned")
+                        ? "Workshop Closed (No Active Owner)"
+                        : fac.owner_name}
+                    </p>
                     <p className="text-[11px] text-muted-foreground">
-                      {fac.owner_phone || "No phone"}
+                      {!fac.is_active ? "No active owner" : fac.owner_phone || "No phone"}
                     </p>
                   </div>
 
                   <div className="rounded-xl border border-border/60 bg-muted/20 p-2.5 space-y-0.5">
-                    <span className="text-muted-foreground">Capacity & Active Bays</span>
+                    <span className="text-muted-foreground">
+                      {!fac.is_active ? "Archived Bay Capacity" : "Capacity & Active Bays"}
+                    </span>
                     <p className="font-semibold text-foreground">
                       {fac.max_equipment_capacity || 4} Machine Bays
+                      {!fac.is_active && " (Archived)"}
                     </p>
                     <p className="text-[11px] text-muted-foreground">
-                      {fac.active_members_count} active technician
-                      {fac.active_members_count === 1 ? "" : "s"}
+                      {!fac.is_active
+                        ? "0 active technicians (Closed)"
+                        : `${fac.active_members_count} active technician${fac.active_members_count === 1 ? "" : "s"}`}
                     </p>
                   </div>
 

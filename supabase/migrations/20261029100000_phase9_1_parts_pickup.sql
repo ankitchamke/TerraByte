@@ -475,26 +475,35 @@ END;
 $$;
 
 -- 12. SEED CANONICAL VERIFIED PARTS (EXACT PARTS FROM EXISTING DEMO STATE)
-INSERT INTO public.service_centre_parts (
-  part_number,
-  name,
-  spec,
-  category,
-  compatible_models,
-  stock_quantity,
-  unit_price
-) VALUES
-  ('0433171', 'Fuel Injector Nozzle Set', 'Bosch 0433171 (x4)', 'Fuel system', ARRAY['Mahindra 575 DI'], 3, 2200),
-  ('005556958R1', 'Inline Fuel Filter', 'Mahindra 005556958R1', 'Fuel system', ARRAY['Mahindra 575 DI'], 8, 350),
-  ('AL120788', 'Lift Cylinder Seal Kit', 'JD AL120788', 'Hydraulics', ARRAY['John Deere 5050D'], 2, 1650),
-  ('HY-GARD-15W30', 'Hydraulic Oil 15W-30', 'JD Hy-Gard, litres', 'Hydraulics', ARRAY['John Deere 5050D'], 5, 320),
-  ('26243171', 'Starter Motor Assembly', 'Lucas-TVS 12V 2.2kW', 'Electrical', ARRAY['Mahindra 575 DI', 'Swaraj 744 FE'], 1, 5800)
-ON CONFLICT (part_number) DO UPDATE SET
-  name = EXCLUDED.name,
-  spec = EXCLUDED.spec,
-  category = EXCLUDED.category,
-  compatible_models = EXCLUDED.compatible_models,
-  unit_price = EXCLUDED.unit_price;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = '00000000-0000-0000-0003-000000000001'::uuid
+  ) THEN
+    INSERT INTO public.service_centre_parts (
+      service_centre_id,
+      part_number,
+      name,
+      spec,
+      category,
+      compatible_models,
+      stock_quantity,
+      unit_price
+    ) VALUES
+      ('00000000-0000-0000-0003-000000000001'::uuid, '0433171', 'Fuel Injector Nozzle Set', 'Bosch 0433171 (x4)', 'Fuel system', ARRAY['Mahindra 575 DI'], 3, 2200),
+      ('00000000-0000-0000-0003-000000000001'::uuid, '005556958R1', 'Inline Fuel Filter', 'Mahindra 005556958R1', 'Fuel system', ARRAY['Mahindra 575 DI'], 8, 350),
+      ('00000000-0000-0000-0003-000000000001'::uuid, 'AL120788', 'Lift Cylinder Seal Kit', 'JD AL120788', 'Hydraulics', ARRAY['John Deere 5050D'], 2, 1650),
+      ('00000000-0000-0000-0003-000000000001'::uuid, 'HY-GARD-15W30', 'Hydraulic Oil 15W-30', 'JD Hy-Gard, litres', 'Hydraulics', ARRAY['John Deere 5050D'], 5, 320),
+      ('00000000-0000-0000-0003-000000000001'::uuid, '26243171', 'Starter Motor Assembly', 'Lucas-TVS 12V 2.2kW', 'Electrical', ARRAY['Mahindra 575 DI', 'Swaraj 744 FE'], 1, 5800)
+    ON CONFLICT (service_centre_id, part_number) DO UPDATE SET
+      name = EXCLUDED.name,
+      spec = EXCLUDED.spec,
+      category = EXCLUDED.category,
+      compatible_models = EXCLUDED.compatible_models,
+      unit_price = EXCLUDED.unit_price;
+  END IF;
+END $$;
 
 -- 13. UPDATE reset_demo_data() TO RESTORE INVENTORY BASELINE
 CREATE OR REPLACE FUNCTION public.reset_demo_data()

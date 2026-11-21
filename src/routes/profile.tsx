@@ -1,9 +1,10 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   AlertCircle,
   AlertTriangle,
   BadgeCheck,
   CheckCircle2,
+  ChevronRight,
   Clock,
   Info,
   KeyRound,
@@ -22,6 +23,7 @@ import { meta } from "@/lib/seo";
 import { supabase } from "@/integrations/supabase/client";
 import {
   deleteUserAccount,
+  AccountDeletionBlockedError,
   getTechnicianWorkshopDetails,
   updateProfile,
   updateTechnicianWorkshop,
@@ -69,6 +71,7 @@ function ProfilePage() {
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteRedirect, setDeleteRedirect] = useState<string | null>(null);
 
   // Authentication check: bounce if not signed in or email unconfirmed
   useEffect(() => {
@@ -317,6 +320,17 @@ function ProfilePage() {
     } catch (err: unknown) {
       console.error("[TerraByte] Account deletion failed:", err);
       const errMsg = err instanceof Error ? err.message : "";
+      if (err instanceof AccountDeletionBlockedError && err.redirectTo) {
+        setDeleteRedirect(err.redirectTo);
+      } else if (
+        errMsg.includes("Technician Portal") ||
+        errMsg.includes("workshop") ||
+        errMsg.includes("FACILITY")
+      ) {
+        setDeleteRedirect("/technician");
+      } else {
+        setDeleteRedirect(null);
+      }
       setDeleteError(errMsg || "Failed to delete account. Please try again.");
       setDeleteBusy(false);
     }
@@ -824,13 +838,41 @@ function ProfilePage() {
                     Completed repair records on machinery are preserved for permanent equipment
                     service tracking.
                   </li>
+                  {role === "technician" && (
+                    <li className="text-destructive/90 font-medium">
+                      Workshop Facility Owners (D1 Governance): Co-staffed workshops must transfer
+                      ownership first. Active solo workshops must be permanently closed from
+                      Technician Portal before deleting your account.
+                    </li>
+                  )}
                 </ul>
               </div>
 
               {deleteError && (
-                <div className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs font-semibold text-destructive">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
-                  <span>{deleteError}</span>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-xs font-semibold text-destructive">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    <span>{deleteError}</span>
+                  </div>
+                  {Boolean(
+                    deleteRedirect ||
+                    deleteError.includes("Technician Portal") ||
+                    deleteError.includes("workshop") ||
+                    deleteError.includes("FACILITY"),
+                  ) && (
+                    <Link
+                      to="/technician"
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 py-2 text-xs font-bold text-primary hover:bg-primary/20 transition-colors"
+                      onClick={() => {
+                        setShowDeleteDialog(false);
+                        setDeleteRedirect(null);
+                        setDeleteError(null);
+                      }}
+                    >
+                      <span>Manage Workshop in Technician Portal</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </Link>
+                  )}
                 </div>
               )}
 
@@ -874,6 +916,7 @@ function ProfilePage() {
                       setDeletePassword("");
                       setDeleteConfirmText("");
                       setDeleteError(null);
+                      setDeleteRedirect(null);
                     }}
                     className={cn(btn.secondary, "text-xs h-10 px-4")}
                   >

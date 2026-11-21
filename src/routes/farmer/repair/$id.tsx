@@ -37,6 +37,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
+import { isCallablePhone } from "@/lib/services/facilities";
 import { renewWorkshopBayReservation } from "@/lib/services/facility-capacity";
 import {
   CustodyReceiptModal,
@@ -187,6 +188,9 @@ function RepairHub() {
     tahsil: string;
     phone?: string | null;
     owner_name?: string | null;
+    operating_hours?: unknown;
+    drop_off_approved?: boolean;
+    is_active?: boolean;
   } | null>(null);
   const [reservationDetail, setReservationDetail] = useState<{
     id: string;
@@ -335,11 +339,10 @@ function RepairHub() {
         const [facRes, resRes] = await Promise.all([
           supabase
             .from("repair_facilities")
-            .select("id, name, village, tahsil, phone, owner_name")
+            .select("id, name, village, tahsil, operating_hours, drop_off_approved, is_active")
             .eq("id", repairData.facility_id)
             .maybeSingle()
-            .then((x) => x.data)
-            .catch(() => null),
+            .then((x) => x.data),
           supabase
             .from("facility_bay_reservations")
             .select("id, status, expires_at, renewal_count")
@@ -823,11 +826,14 @@ function RepairHub() {
                   Please arrange to collect your equipment from the workshop during operating hours.
                   Workshop staff will record physical release when you pick up your machine.
                 </p>
-                {facilityDetail?.phone && (
+                {isCallablePhone(facilityDetail?.phone) && (
                   <p className="pt-1">
                     Workshop Phone:{" "}
-                    <a href={`tel:${facilityDetail.phone}`} className="font-bold underline">
-                      {facilityDetail.phone}
+                    <a
+                      href={`tel:${String(facilityDetail?.phone ?? "").replace(/\s/g, "")}`}
+                      className="font-bold underline"
+                    >
+                      {facilityDetail?.phone}
                     </a>
                   </p>
                 )}
@@ -938,11 +944,14 @@ function RepairHub() {
                   <p className="text-muted-foreground text-[11px]">
                     {facilityDetail?.village}, {facilityDetail?.tahsil}
                   </p>
-                  {facilityDetail?.phone && (
+                  {isCallablePhone(facilityDetail?.phone) && (
                     <p className="text-[11px] pt-1">
                       Contact:{" "}
-                      <a href={`tel:${facilityDetail.phone}`} className="font-semibold underline">
-                        {facilityDetail.phone}
+                      <a
+                        href={`tel:${String(facilityDetail?.phone ?? "").replace(/\s/g, "")}`}
+                        className="font-semibold underline"
+                      >
+                        {facilityDetail?.phone}
                       </a>
                     </p>
                   )}

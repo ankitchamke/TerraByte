@@ -170,6 +170,8 @@ export function isActionableServiceCentreNotification(text: string): boolean {
     "depot requisition",
     "requisition",
     "parts desk",
+    "hour correction",
+    "meter reading moderated",
   ];
   return operationalPatterns.some((pattern) => t.includes(pattern));
 }
@@ -215,7 +217,9 @@ export function getNotificationCategory(text: string): NotificationCategory {
     t.includes("cancelled") ||
     t.includes("cancellation") ||
     t.includes("declined") ||
-    t.includes("rejected")
+    t.includes("rejected") ||
+    t.includes("hour correction") ||
+    t.includes("meter reading moderated")
   )
     return "Alert";
   if (

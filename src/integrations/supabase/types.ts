@@ -35,14 +35,21 @@ export type Database = {
     Tables: {
       equipment: {
         Row: {
+          baseline_established_at: string;
+          baseline_hours: number;
           created_at: string;
           demo_code: string | null;
           farmer_id: string;
+          hours_updated_at: string | null;
+          hours_updated_by: string | null;
           id: string;
+          is_immobile: boolean;
+          last_meter_source: string | null;
           make: string;
           model: string;
           operating_hours: number;
           photo_url: string | null;
+          primary_crop: string | null;
           serial_number: string;
           status: Database["public"]["Enums"]["equipment_status"];
           type: Database["public"]["Enums"]["equipment_type"];
@@ -50,14 +57,21 @@ export type Database = {
           year: number | null;
         };
         Insert: {
+          baseline_established_at?: string;
+          baseline_hours?: number;
           created_at?: string;
           demo_code?: string | null;
           farmer_id: string;
+          hours_updated_at?: string | null;
+          hours_updated_by?: string | null;
           id?: string;
+          is_immobile?: boolean;
+          last_meter_source?: string | null;
           make: string;
           model: string;
           operating_hours?: number;
           photo_url?: string | null;
+          primary_crop?: string | null;
           serial_number: string;
           status?: Database["public"]["Enums"]["equipment_status"];
           type: Database["public"]["Enums"]["equipment_type"];
@@ -65,14 +79,21 @@ export type Database = {
           year?: number | null;
         };
         Update: {
+          baseline_established_at?: string;
+          baseline_hours?: number;
           created_at?: string;
           demo_code?: string | null;
           farmer_id?: string;
+          hours_updated_at?: string | null;
+          hours_updated_by?: string | null;
           id?: string;
+          is_immobile?: boolean;
+          last_meter_source?: string | null;
           make?: string;
           model?: string;
           operating_hours?: number;
           photo_url?: string | null;
+          primary_crop?: string | null;
           serial_number?: string;
           status?: Database["public"]["Enums"]["equipment_status"];
           type?: Database["public"]["Enums"]["equipment_type"];
@@ -83,6 +104,170 @@ export type Database = {
           {
             foreignKeyName: "equipment_farmer_id_fkey";
             columns: ["farmer_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "equipment_hours_updated_by_fkey";
+            columns: ["hours_updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      equipment_hour_corrections: {
+        Row: {
+          created_at: string;
+          current_hours_at_request: number;
+          equipment_id: string;
+          evidence_reference: string | null;
+          id: string;
+          is_admin_moderation: boolean;
+          moderation_category: string | null;
+          proposed_hours: number;
+          reason: string;
+          repair_request_id: string | null;
+          requested_by: string | null;
+          requested_by_role: string;
+          review_note: string | null;
+          reviewed_at: string | null;
+          reviewed_by: string | null;
+          status: string;
+        };
+        Insert: {
+          created_at?: string;
+          current_hours_at_request: number;
+          equipment_id: string;
+          evidence_reference?: string | null;
+          id?: string;
+          is_admin_moderation?: boolean;
+          moderation_category?: string | null;
+          proposed_hours: number;
+          reason: string;
+          repair_request_id?: string | null;
+          requested_by?: string | null;
+          requested_by_role: string;
+          review_note?: string | null;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          status?: string;
+        };
+        Update: {
+          created_at?: string;
+          current_hours_at_request?: number;
+          equipment_id?: string;
+          evidence_reference?: string | null;
+          id?: string;
+          is_admin_moderation?: boolean;
+          moderation_category?: string | null;
+          proposed_hours?: number;
+          reason?: string;
+          repair_request_id?: string | null;
+          requested_by?: string | null;
+          requested_by_role?: string;
+          review_note?: string | null;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          status?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "equipment_hour_corrections_equipment_id_fkey";
+            columns: ["equipment_id"];
+            isOneToOne: false;
+            referencedRelation: "equipment";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "equipment_hour_corrections_repair_request_id_fkey";
+            columns: ["repair_request_id"];
+            isOneToOne: false;
+            referencedRelation: "repair_requests";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "equipment_hour_corrections_requested_by_fkey";
+            columns: ["requested_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "equipment_hour_corrections_reviewed_by_fkey";
+            columns: ["reviewed_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      equipment_hour_logs: {
+        Row: {
+          correction_id: string | null;
+          created_at: string;
+          entry_type: string;
+          equipment_id: string;
+          id: string;
+          notes: string | null;
+          previous_hours: number;
+          recorded_hours: number;
+          repair_request_id: string | null;
+          submitted_by: string | null;
+          submitted_by_role: string;
+        };
+        Insert: {
+          correction_id?: string | null;
+          created_at?: string;
+          entry_type: string;
+          equipment_id: string;
+          id?: string;
+          notes?: string | null;
+          previous_hours: number;
+          recorded_hours: number;
+          repair_request_id?: string | null;
+          submitted_by?: string | null;
+          submitted_by_role: string;
+        };
+        Update: {
+          correction_id?: string | null;
+          created_at?: string;
+          entry_type?: string;
+          equipment_id?: string;
+          id?: string;
+          notes?: string | null;
+          previous_hours?: number;
+          recorded_hours?: number;
+          repair_request_id?: string | null;
+          submitted_by?: string | null;
+          submitted_by_role?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "equipment_hour_logs_correction_id_fkey";
+            columns: ["correction_id"];
+            isOneToOne: false;
+            referencedRelation: "equipment_hour_corrections";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "equipment_hour_logs_equipment_id_fkey";
+            columns: ["equipment_id"];
+            isOneToOne: false;
+            referencedRelation: "equipment";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "equipment_hour_logs_repair_request_id_fkey";
+            columns: ["repair_request_id"];
+            isOneToOne: false;
+            referencedRelation: "repair_requests";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "equipment_hour_logs_submitted_by_fkey";
+            columns: ["submitted_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
             referencedColumns: ["id"];
@@ -1708,6 +1893,12 @@ export type Database = {
         };
         Returns: Json;
       };
+      close_owned_facility: {
+        Args: {
+          p_facility_id: string;
+        };
+        Returns: Json;
+      };
       transfer_facility_ownership: {
         Args: {
           p_facility_id: string;
@@ -1873,6 +2064,106 @@ export type Database = {
           reason: string | null;
           created_at: string;
         }[];
+      };
+      record_equipment_hours: {
+        Args: {
+          p_equipment_id: string;
+          p_recorded_hours: number;
+          p_repair_request_id?: string | null;
+          p_notes?: string | null;
+        };
+        Returns: Json;
+      };
+      request_equipment_hour_correction: {
+        Args: {
+          p_equipment_id: string;
+          p_proposed_hours: number;
+          p_reason: string;
+          p_repair_request_id?: string | null;
+        };
+        Returns: Json;
+      };
+      review_equipment_hour_correction: {
+        Args: {
+          p_correction_id: string;
+          p_decision: string;
+          p_review_note?: string | null;
+        };
+        Returns: Json;
+      };
+      admin_moderate_equipment_hours: {
+        Args: {
+          p_equipment_id: string;
+          p_moderated_hours: number;
+          p_moderation_category: string;
+          p_reason: string;
+          p_evidence_reference?: string | null;
+        };
+        Returns: Json;
+      };
+      submit_workshop_dropoff_repair: {
+        Args: {
+          p_equipment_id: string;
+          p_facility_id: string;
+          p_symptoms: string[];
+          p_description: string;
+          p_location: string;
+          p_photos?: string[];
+          p_assessment?: Json;
+          p_gps_lat?: number | null;
+          p_gps_lng?: number | null;
+          p_gps_acc?: number | null;
+          p_farmer_id?: string | null;
+          p_is_immobile?: boolean;
+        };
+        Returns: Json;
+      };
+      create_breakdown_repair_request: {
+        Args: {
+          p_equipment_id: string;
+          p_symptoms: string[];
+          p_description?: string;
+          p_location?: string;
+          p_is_immobile?: boolean;
+          p_photos?: string[];
+          p_assessment?: Json;
+          p_gps_lat?: number | null;
+          p_gps_lng?: number | null;
+          p_gps_acc?: number | null;
+          p_farmer_id?: string | null;
+        };
+        Returns: Json;
+      };
+      complete_repair: {
+        Args: {
+          p_repair_request_id: string;
+          p_notes: string;
+          p_photo?: string | null;
+          p_tested?: boolean;
+        };
+        Returns: Json;
+      };
+      cancel_repair_request: {
+        Args: {
+          p_repair_request_id: string;
+          p_reason?: string | null;
+          p_note?: string | null;
+        };
+        Returns: Json;
+      };
+      approve_repair_cancellation: {
+        Args: {
+          p_repair_request_id: string;
+          p_resolution_note?: string | null;
+        };
+        Returns: Json;
+      };
+      decline_repair_request: {
+        Args: {
+          p_repair_request_id: string;
+          p_reason: string;
+        };
+        Returns: Database["public"]["Tables"]["repair_requests"]["Row"];
       };
     };
     Enums: {

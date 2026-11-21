@@ -9,6 +9,7 @@ import {
 import { en, type TranslationDictionary } from "./dictionaries/en";
 import { hi } from "./dictionaries/hi";
 import { mr } from "./dictionaries/mr";
+import { PHASE15_DICTIONARIES } from "./phase15";
 
 const DICTIONARIES: Record<SupportedLanguage, TranslationDictionary> = {
   en,
@@ -25,18 +26,21 @@ interface I18nContextValue {
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
-function getNestedValue(obj: any, path: string): string | undefined {
+function getNestedValue(obj: unknown, path: string): string | undefined {
   if (!obj || typeof obj !== "object") return undefined;
   const parts = path.split(".");
-  let cur = obj;
+  let cur: unknown = obj;
   for (const part of parts) {
     if (cur == null || typeof cur !== "object") return undefined;
-    cur = cur[part];
+    cur = (cur as Record<string, unknown>)[part];
   }
   return typeof cur === "string" ? cur : undefined;
 }
 
-function interpolate(template: string, params?: Record<string, string | number | undefined | null>): string {
+function interpolate(
+  template: string,
+  params?: Record<string, string | number | undefined | null>,
+): string {
   if (!params) return template;
   return template.replace(/\{(\w+)\}/g, (_, key) => {
     const val = params[key];
@@ -84,16 +88,17 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   const t = useCallback(
     (key: string, params?: Record<string, string | number | undefined | null>): string => {
       const activeDict = DICTIONARIES[language] || DICTIONARIES.en;
-      let val = getNestedValue(activeDict, key);
+      let val =
+        getNestedValue(activeDict, key) ?? getNestedValue(PHASE15_DICTIONARIES[language], key);
       if (val === undefined && language !== "en") {
-        val = getNestedValue(DICTIONARIES.en, key);
+        val = getNestedValue(DICTIONARIES.en, key) ?? getNestedValue(PHASE15_DICTIONARIES.en, key);
       }
       if (val === undefined) {
         return key;
       }
       return interpolate(val, params);
     },
-    [language]
+    [language],
   );
 
   const value = useMemo(
@@ -103,7 +108,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       languages: SUPPORTED_LANGUAGES,
       t,
     }),
-    [language, setLanguage, t]
+    [language, setLanguage, t],
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
@@ -118,7 +123,10 @@ export function useTranslation() {
       setLanguage: () => {},
       languages: SUPPORTED_LANGUAGES,
       t: (key: string, params?: Record<string, string | number | undefined | null>) => {
-        const val = getNestedValue(DICTIONARIES.en, key) ?? key;
+        const val =
+          getNestedValue(DICTIONARIES.en, key) ??
+          getNestedValue(PHASE15_DICTIONARIES.en, key) ??
+          key;
         return interpolate(val, params);
       },
     };

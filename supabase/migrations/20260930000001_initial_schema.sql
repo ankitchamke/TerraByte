@@ -37,6 +37,7 @@ DO $$ BEGIN
     'IN_PROGRESS',
     'WAITING_FOR_PARTS',
     'COMPLETED',
+    'CANCELLATION_REQUESTED',
     'CANCELLED'
   );
 EXCEPTION
@@ -68,9 +69,11 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   auth_user_id UUID UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,
   role public.user_role NOT NULL DEFAULT 'farmer',
   full_name TEXT NOT NULL,
+  email TEXT,
   phone TEXT,
   village TEXT,
   demo_code TEXT UNIQUE,
+  clerk_user_id TEXT UNIQUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

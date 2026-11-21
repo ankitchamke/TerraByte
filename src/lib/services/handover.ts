@@ -417,12 +417,13 @@ export async function getFacilityHandoverLocation(
       : typeof raw.counter_address === "string"
         ? raw.counter_address
         : null;
-  const phone =
+  const rawPhone =
     typeof raw.phone === "string"
       ? raw.phone
       : typeof raw.counter_phone === "string"
         ? raw.counter_phone
         : null;
+  const phone = rawPhone && rawPhone.trim().toUpperCase() !== "REDACTED" ? rawPhone.trim() : null;
 
   return {
     facility_id: typeof raw.facility_id === "string" ? raw.facility_id : "",

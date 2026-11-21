@@ -87,14 +87,66 @@ export async function checkFacilityMigrationReadiness(): Promise<{
   }
 }
 
+/**
+ * Validates whether a phone number string is safe and dialable.
+ * Returns false for 'REDACTED', empty/whitespace, null, undefined, or fewer than 10 ASCII digits.
+ * Returns true for valid >= 10-digit callable numbers.
+ */
+export function isCallablePhone(phone?: string | null): phone is string {
+  if (!phone || typeof phone !== "string") return false;
+  const trimmed = phone.trim();
+  if (trimmed === "" || trimmed.toUpperCase() === "REDACTED") return false;
+  const digits = trimmed.replace(/\D/g, "");
+  return digits.length >= 10;
+}
+
+/**
+ * Masks 'REDACTED' facility phone strings cleanly without leaking raw sentinel as a dial string.
+ */
+export function formatFacilityPhoneDisplay(phone?: string | null): string | null {
+  if (!phone || typeof phone !== "string") return null;
+  const trimmed = phone.trim();
+  if (trimmed === "") return null;
+  if (trimmed.toUpperCase() === "REDACTED") return "Contact Redacted";
+  return trimmed;
+}
+
 function handleFacilityError(error: unknown, fallbackMessage: string): never {
   if (isFacilityMigrationPendingError(error)) {
     console.warn(`[TerraByte] Phase 13 facilities migration pending: ${fallbackMessage}`, error);
     throw new Error(FACILITY_MIGRATION_PENDING_MESSAGE);
   }
   const errObj = error && typeof error === "object" ? (error as { message?: string }) : null;
+  const rawMsg = errObj?.message || "";
+
+  if (rawMsg.includes("FACILITY_CLOSED")) {
+    throw new Error(
+      "This workshop facility is permanently closed and cannot accept new members, repairs, or updates.",
+    );
+  }
+  if (rawMsg.includes("FACILITY_OWNERSHIP_TRANSFER_REQUIRED")) {
+    throw new Error(
+      "Cannot close facility or delete owner while active workshop members remain. Please transfer ownership or remove active members first.",
+    );
+  }
+  if (rawMsg.includes("FACILITY_ACTIVE_REPAIRS_EXIST")) {
+    throw new Error(
+      "Cannot close workshop while open repair requests exist. Complete, cancel, or reroute all active repairs first.",
+    );
+  }
+  if (rawMsg.includes("FACILITY_UNRELEASED_CUSTODY_EXISTS")) {
+    throw new Error(
+      "Cannot close workshop while checked-in machinery is awaiting handover release.",
+    );
+  }
+  if (rawMsg.includes("FACILITY_ACTIVE_RESERVATIONS_EXIST")) {
+    throw new Error(
+      "Cannot close workshop while active bay reservations exist. Cancel or await expiry first.",
+    );
+  }
+
   console.error(`[TerraByte] ${fallbackMessage}:`, error);
-  throw new Error(errObj?.message || fallbackMessage);
+  throw new Error(rawMsg || fallbackMessage);
 }
 
 export interface SafeFacility {
@@ -377,7 +429,7 @@ export async function getAllFacilitiesAdmin(): Promise<
       owner_name: ownerMap[fid]?.name || "Unassigned",
       owner_phone: ownerMap[fid]?.phone || null,
       owner_profile_id: ownerMap[fid]?.profileId || "",
-      active_members_count: memberCountMap[fid] || 1,
+      active_members_count: memberCountMap[fid] ?? 0,
       max_equipment_capacity: 4, // default nominal baseline
     };
   });
@@ -682,6 +734,28 @@ export async function transferFacilityOwnership(
 
   if (error) {
     handleFacilityError(error, "Failed to transfer facility ownership");
+  }
+}
+
+/**
+ * Permanently closes an owned workshop facility via secure RPC.
+ * Enforces F1-F4 gates and D1 two-step solo closure.
+ */
+export async function closeOwnedFacility(
+  facilityId: string,
+): Promise<{ success: boolean; already_closed?: boolean }> {
+  try {
+    const { data, error } = await supabase.rpc("close_owned_facility", {
+      p_facility_id: facilityId,
+    });
+
+    if (error) {
+      handleFacilityError(error, "Failed to close workshop facility");
+    }
+
+    return (data as { success: boolean; already_closed?: boolean }) || { success: true };
+  } catch (err: unknown) {
+    return handleFacilityError(err, "Failed to close workshop facility");
   }
 }
 

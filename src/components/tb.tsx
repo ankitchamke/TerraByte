@@ -35,6 +35,7 @@ import {
   type NotificationRow,
 } from "@/lib/services/notifications";
 import { isDesignatedDemoAccount, resetDemoData } from "@/lib/services/demo";
+import { isCallablePhone } from "@/lib/services/facilities";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -820,8 +821,41 @@ export function Stepper({ r }: { r: Repair | any }) {
   );
 }
 
-export function CallButton({ phone, label = "Call", className }: { phone: string; label?: string; className?: string }) {
-  return <a href={`tel:${phone.replace(/\s/g, "")}`} className={cn("inline-flex h-12 items-center justify-center gap-2 rounded-xl border-2 border-border bg-card px-4 font-semibold hover:bg-muted", className)}><Phone className="h-4 w-4" />{label}</a>;
+export function CallButton({
+  phone,
+  label = "Call",
+  className,
+}: {
+  phone?: string | null;
+  label?: string;
+  className?: string;
+}) {
+  if (!isCallablePhone(phone)) {
+    return (
+      <span
+        aria-disabled="true"
+        className={cn(
+          "inline-flex h-12 items-center justify-center gap-2 rounded-xl border-2 border-border/50 bg-muted/40 px-4 font-semibold text-muted-foreground cursor-not-allowed opacity-60",
+          className,
+        )}
+      >
+        <Phone className="h-4 w-4" />
+        {label}
+      </span>
+    );
+  }
+  return (
+    <a
+      href={`tel:${phone.replace(/\s/g, "")}`}
+      className={cn(
+        "inline-flex h-12 items-center justify-center gap-2 rounded-xl border-2 border-border bg-card px-4 font-semibold hover:bg-muted",
+        className,
+      )}
+    >
+      <Phone className="h-4 w-4" />
+      {label}
+    </a>
+  );
 }
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {

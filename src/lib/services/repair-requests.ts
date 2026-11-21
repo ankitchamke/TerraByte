@@ -1,7 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Database, Json } from "@/integrations/supabase/types";
 import { createNotification } from "./notifications";
-import { createServiceHistoryFromRepair } from "./service-history";
 import { requestServiceCentrePart } from "./parts-desk";
 
 export type RepairRequestRow = Database["public"]["Tables"]["repair_requests"]["Row"];
@@ -144,34 +143,9 @@ async function getAuthenticatedProfile(): Promise<{ id: string; role: string }> 
 }
 
 /**
- * Generates a unique, collision-resistant human-readable job number in standard format (e.g. TB-8841).
- * Verifies against the database to guarantee uniqueness before insertion.
- */
-async function generateUniqueJobNumber(): Promise<string> {
-  for (let attempt = 0; attempt < 8; attempt++) {
-    // Generate 4-digit numeric code in the 1000-9999 range
-    const code = Math.floor(1000 + Math.random() * 9000);
-    const candidate = `TB-${code}`;
-
-    const { data } = await supabase
-      .from("repair_requests")
-      .select("id")
-      .eq("job_number", candidate)
-      .maybeSingle();
-
-    if (!data) {
-      return candidate;
-    }
-  }
-
-  // High-entropy fallback using current millisecond timestamp slice
-  return `TB-${Date.now().toString().slice(-4)}`;
-}
-
-/**
- * Creates a persistent repair request ticket for agricultural equipment.
- * Validates ownership, ensures equipment is not already under active repair,
- * generates a unique job number, advances equipment status, and writes the initial timeline event.
+ * Creates a persistent repair request ticket for agricultural equipment via server-authoritative RPC.
+ * Atomically validates ownership/eligibility, creates the ticket, persists dispatch GPS,
+ * writes the initial timeline/notifications, and transitions equipment status to 'In Repair'.
  */
 export async function createRepairRequest(
   input: CreateRepairRequestInput,
@@ -251,104 +225,55 @@ export async function createRepairRequest(
     }
   }
 
-  // 2. Generate unique job number
-  const jobNumber = await generateUniqueJobNumber();
-  const now = new Date().toISOString();
+  // 2. Delegate atomically to server-authoritative RPC
+  const rpcRes =
+    deliveryMode === "WORKSHOP_DROPOFF"
+      ? await supabase.rpc("submit_workshop_dropoff_repair", {
+          p_equipment_id: input.equipment_id,
+          p_facility_id: input.facility_id!.trim(),
+          p_symptoms: input.symptoms,
+          p_description: input.description?.trim() || "",
+          p_location: location,
+          p_photos: input.photos || [],
+          p_assessment: input.assessment ?? {},
+          p_gps_lat: input.gpsLocation?.latitude ?? null,
+          p_gps_lng: input.gpsLocation?.longitude ?? null,
+          p_gps_acc: input.gpsLocation?.accuracy ?? null,
+          p_farmer_id: equipment.farmer_id,
+          p_is_immobile: isImmobile,
+        })
+      : await supabase.rpc("create_breakdown_repair_request", {
+          p_equipment_id: input.equipment_id,
+          p_symptoms: input.symptoms,
+          p_description: input.description?.trim() || "",
+          p_location: location,
+          p_is_immobile: isImmobile,
+          p_photos: input.photos || [],
+          p_assessment: input.assessment ?? {},
+          p_gps_lat: input.gpsLocation?.latitude ?? null,
+          p_gps_lng: input.gpsLocation?.longitude ?? null,
+          p_gps_acc: input.gpsLocation?.accuracy ?? null,
+          p_farmer_id: equipment.farmer_id,
+        });
 
-  // 3. Insert the repair request row (protected by RLS WITH CHECK (farmer_id = current_profile_id()))
-  const { data: repair, error: insertError } = await supabase
+  if (rpcRes.error) {
+    throw new Error(`Failed to create repair ticket: ${rpcRes.error.message}`);
+  }
+
+  const rawResult = (rpcRes.data ?? {}) as Record<string, unknown>;
+  const repairId = typeof rawResult["repair_id"] === "string" ? rawResult["repair_id"] : "";
+  if (!repairId) {
+    throw new Error("Failed to create repair ticket: Missing repair ID in server response.");
+  }
+
+  const { data: repair, error: fetchError } = await supabase
     .from("repair_requests")
-    .insert({
-      job_number: jobNumber,
-      equipment_id: input.equipment_id,
-      farmer_id: profile.id,
-      status: "REQUESTED",
-      is_testing: false,
-      symptoms: input.symptoms,
-      description: input.description?.trim() || "",
-      photos: input.photos || [],
-      location,
-      assessment: input.assessment ?? {},
-      status_since: now,
-      delivery_mode: deliveryMode,
-      is_immobile: isImmobile,
-      facility_id: deliveryMode === "WORKSHOP_DROPOFF" ? input.facility_id : null,
-    })
-    .select()
+    .select("*")
+    .eq("id", repairId)
     .single();
 
-  if (insertError) {
-    throw new Error(`Failed to create repair ticket: ${insertError.message}`);
-  }
-
-  // 3b. Optional secure dispatch location (protected by RLS, isolated from open queue)
-  if (input.gpsLocation) {
-    const { error: locError } = await supabase.from("repair_dispatch_locations").insert({
-      repair_request_id: repair.id,
-      latitude: input.gpsLocation.latitude,
-      longitude: input.gpsLocation.longitude,
-      accuracy: input.gpsLocation.accuracy ?? null,
-      captured_at: input.gpsLocation.captured_at || now,
-    });
-
-    if (locError) {
-      console.error("[TerraByte] Failed to save secure dispatch location:", locError);
-      // Compensating cancellation: Client mutations are multi-step, not atomic database transactions.
-      // Farmers lack DELETE privileges under RLS, so cancel the ticket via the authorized state machine
-      // to ensure equipment status and open queue consistency without leaving an orphan REQUESTED ticket.
-      try {
-        await cancelRepairRequest(repair.id, {
-          reason: "Failed to persist secure GPS location",
-          note: locError.message,
-        });
-      } catch (cleanupErr) {
-        console.error(
-          "[TerraByte] Failed to execute compensating cancellation on failed GPS write:",
-          cleanupErr,
-        );
-      }
-      throw new Error(
-        `Failed to save secure GPS location: ${locError.message}. Breakdown report was not submitted.`,
-      );
-    }
-  }
-
-  // 4. Coordinated state updates: update equipment status to 'In Repair'
-  const { error: eqUpdateError } = await supabase
-    .from("equipment")
-    .update({ status: "In Repair" })
-    .eq("id", input.equipment_id);
-
-  if (eqUpdateError) {
-    console.warn(
-      `[TerraByte] Warning: Failed to advance equipment ${input.equipment_id} status: ${eqUpdateError.message}`,
-    );
-  }
-
-  // 5. Coordinated state updates: write initial audit timeline entry
-  const { error: timelineError } = await supabase.from("repair_timeline").insert({
-    repair_request_id: repair.id,
-    status: "REQUESTED",
-    note: "Breakdown reported",
-    created_by_role: "farmer",
-    created_by_id: profile.id,
-  });
-
-  if (timelineError) {
-    console.warn(
-      `[TerraByte] Warning: Failed to record initial timeline entry: ${timelineError.message}`,
-    );
-  }
-
-  // 6. Notify Service Centre Admin of new breakdown request
-  try {
-    await createNotification({
-      recipient_role: "admin",
-      notification_text: `New breakdown reported (${jobNumber}): ${input.symptoms.join(", ")}.`,
-      link_target: `/admin/repair/${repair.id}`,
-    });
-  } catch (notifErr) {
-    console.warn("[TerraByte] Warning: Failed to send breakdown notification:", notifErr);
+  if (fetchError || !repair) {
+    throw new Error(`Failed to load created repair ticket: ${fetchError?.message}`);
   }
 
   return repair;
@@ -541,111 +466,28 @@ export async function cancelRepairRequest(
     }
   }
 
-  const now = new Date().toISOString();
+  const reasonText = options?.reason?.trim() || null;
+  const noteText = options?.note?.trim() || null;
 
-  // 3. Update repair request status to CANCELLED
-  type RepairRequestUpdate = Database["public"]["Tables"]["repair_requests"]["Update"];
-  const updatePayload: RepairRequestUpdate = {
-    status: "CANCELLED",
-    status_since: now,
-  };
-  if (options?.reason?.trim()) {
-    updatePayload.cancellation_reason = options.reason.trim();
-  }
-  if (options?.note?.trim()) {
-    updatePayload.cancellation_note = options.note.trim();
-  }
-
-  let updateQuery = supabase.from("repair_requests").update(updatePayload).eq("id", repair.id);
-
-  if (profile.role !== "admin") {
-    updateQuery = updateQuery.eq("status", "REQUESTED").is("technician_id", null);
-  } else {
-    updateQuery = updateQuery.neq("status", "COMPLETED").neq("status", "CANCELLED");
-  }
-
-  const { data: updated, error: updateError } = await updateQuery.select().maybeSingle();
-
-  if (updateError) {
-    throw new Error(`Failed to cancel repair request: ${updateError.message}`);
-  }
-
-  if (!updated) {
-    throw new Error(
-      profile.role === "admin"
-        ? "This repair request could not be cancelled because its status changed. Please refresh."
-        : "This repair request could not be cancelled because its status or assignment changed. Please refresh.",
-    );
-  }
-
-  // 4. Log cancellation event in timeline
-  const reasonText = options?.reason?.trim() ? `: ${options.reason.trim()}` : "";
-  const timelineNote =
-    profile.role === "admin"
-      ? `Cancelled by Service Centre${reasonText}`
-      : `Cancelled by farmer before assignment${reasonText}`;
-
-  const { error: timelineError } = await supabase.from("repair_timeline").insert({
-    repair_request_id: repair.id,
-    status: "CANCELLED",
-    note: timelineNote,
-    created_by_role: profile.role,
-    created_by_id: profile.id,
+  // 3. Delegate cancellation + equipment restore + timeline + notifications atomically to server RPC
+  const { error: cancelRpcErr } = await supabase.rpc("cancel_repair_request", {
+    p_repair_request_id: repair.id,
+    p_reason: reasonText,
+    p_note: noteText,
   });
 
-  if (timelineError) {
-    console.warn(
-      `[TerraByte] Warning: Failed to record cancellation timeline entry: ${timelineError.message}`,
-    );
+  if (cancelRpcErr) {
+    throw new Error(`Failed to cancel repair request: ${cancelRpcErr.message}`);
   }
 
-  // 5. Restore equipment to 'Operational' if no other active repairs are underway
-  const { data: otherActive } = await supabase
+  const { data: updated, error: reloadErr } = await supabase
     .from("repair_requests")
-    .select("id")
-    .eq("equipment_id", repair.equipment_id)
-    .neq("id", repair.id)
-    .not("status", "in", '("COMPLETED","CANCELLED")');
+    .select("*")
+    .eq("id", repair.id)
+    .single();
 
-  if (!otherActive || otherActive.length === 0) {
-    const { error: eqRestoreError } = await supabase
-      .from("equipment")
-      .update({ status: "Operational" })
-      .eq("id", repair.equipment_id);
-
-    if (eqRestoreError) {
-      console.warn(
-        `[TerraByte] Warning: Failed to restore equipment status to Operational: ${eqRestoreError.message}`,
-      );
-    }
-  }
-
-  // 6. Notify relevant parties
-  try {
-    if (profile.role === "admin") {
-      await createNotification({
-        recipient_role: "farmer",
-        recipient_user_id: repair.farmer_id,
-        notification_text: `Repair request ${repair.job_number} was cancelled by Service Centre.`,
-        link_target: `/farmer/repair/${repair.id}`,
-      });
-      if (repair.technician_id) {
-        await createNotification({
-          recipient_role: "technician",
-          recipient_user_id: repair.technician_id,
-          notification_text: `Repair request ${repair.job_number} was cancelled by Service Centre.`,
-          link_target: `/technician/job/${repair.id}`,
-        });
-      }
-    } else {
-      await createNotification({
-        recipient_role: "admin",
-        notification_text: `Repair request ${repair.job_number} was cancelled by farmer.`,
-        link_target: `/admin/repair/${repair.id}`,
-      });
-    }
-  } catch (notifErr) {
-    console.warn("[TerraByte] Warning: Failed to dispatch cancellation notification:", notifErr);
+  if (reloadErr || !updated) {
+    throw new Error(`Failed to load cancelled repair request: ${reloadErr?.message}`);
   }
 
   return updated;
@@ -809,94 +651,26 @@ export async function approveCancellation(
     );
   }
 
-  const now = new Date().toISOString();
-  const adminResponse = input?.adminResponse?.trim() || "Cancellation approved by Service Centre";
+  const resolutionNote = input?.adminResponse?.trim() || null;
 
-  // 2. Update status to CANCELLED
-  const { data: updated, error: updateError } = await supabase
-    .from("repair_requests")
-    .update({
-      status: "CANCELLED",
-      cancellation_admin_response: adminResponse,
-      status_since: now,
-    })
-    .eq("id", repair.id)
-    .eq("status", "CANCELLATION_REQUESTED")
-    .select()
-    .maybeSingle();
-
-  if (updateError) {
-    throw new Error(`Failed to approve cancellation: ${updateError.message}`);
-  }
-
-  if (!updated) {
-    throw new Error(
-      "This cancellation request is no longer pending or was already processed. Please refresh.",
-    );
-  }
-
-  // 3. Log approval event in timeline
-  const timelineNote = input?.adminResponse?.trim()
-    ? `Cancellation approved by Service Centre: ${input.adminResponse.trim()}`
-    : "Cancellation approved by Service Centre";
-
-  const { error: timelineError } = await supabase.from("repair_timeline").insert({
-    repair_request_id: repair.id,
-    status: "CANCELLED",
-    note: timelineNote,
-    created_by_role: "admin",
-    created_by_id: profile.id,
+  // 2. Atomically approve cancellation, restore equipment if safe, write timeline & notify
+  const { error: rpcErr } = await supabase.rpc("approve_repair_cancellation", {
+    p_repair_request_id: repair.id,
+    p_resolution_note: resolutionNote,
   });
 
-  if (timelineError) {
-    console.warn(
-      `[TerraByte] Warning: Failed to record cancellation approval timeline entry: ${timelineError.message}`,
-    );
+  if (rpcErr) {
+    throw new Error(`Failed to approve cancellation: ${rpcErr.message}`);
   }
 
-  // 4. Restore equipment to 'Operational' if no other active repairs exist
-  const { data: otherActive } = await supabase
+  const { data: updated, error: reloadErr } = await supabase
     .from("repair_requests")
-    .select("id")
-    .eq("equipment_id", repair.equipment_id)
-    .neq("id", repair.id)
-    .not("status", "in", '("COMPLETED","CANCELLED")');
+    .select("*")
+    .eq("id", repair.id)
+    .single();
 
-  if (!otherActive || otherActive.length === 0) {
-    const { error: eqRestoreError } = await supabase
-      .from("equipment")
-      .update({ status: "Operational" })
-      .eq("id", repair.equipment_id);
-
-    if (eqRestoreError) {
-      console.warn(
-        `[TerraByte] Warning: Failed to restore equipment status to Operational: ${eqRestoreError.message}`,
-      );
-    }
-  }
-
-  // 5. Notify farmer and assigned technician
-  try {
-    await createNotification({
-      recipient_role: "farmer",
-      recipient_user_id: repair.farmer_id,
-      notification_text: `Cancellation approved for ${repair.job_number}. Repair cancelled.`,
-      link_target: `/farmer/repair/${repair.id}`,
-    });
-
-    if (repair.technician_id) {
-      await createNotification({
-        recipient_role: "technician",
-        recipient_user_id: repair.technician_id,
-        notification_text: `Cancellation approved for ${repair.job_number}. Repair cancelled.`,
-        link_target: `/technician/job/${repair.id}`,
-      });
-    }
-  } catch (notifErr) {
-    console.warn(
-      "[TerraByte] Warning: Failed to dispatch cancellation approval notifications:",
-      notifErr,
-    );
+  if (reloadErr || !updated) {
+    throw new Error(`Failed to load cancelled repair request: ${reloadErr?.message}`);
   }
 
   return updated;
@@ -1351,62 +1125,20 @@ export async function declineRepairRequest(
     );
   }
 
-  const declinedList = Array.isArray(repair.declined_by) ? [...repair.declined_by] : [];
-  if (!declinedList.includes(profile.id)) {
-    declinedList.push(profile.id);
-  }
+  // Atomically decline via server-authoritative M1 RPC (preserves REQUESTED status, updates declined_by, timeline & notifications)
+  const { data: updated, error: declineError } = await supabase.rpc("decline_repair_request", {
+    p_repair_request_id: repair.id,
+    p_reason: trimmedReason,
+  });
 
-  const now = new Date().toISOString();
-  let updateQuery = supabase
-    .from("repair_requests")
-    .update({
-      technician_id: null,
-      status: "REQUESTED",
-      declined_by: declinedList,
-      status_since: now,
-    })
-    .eq("id", repair.id)
-    .eq("status", "REQUESTED");
-
-  if (profile.role !== "admin") {
-    updateQuery = updateQuery.eq("technician_id", profile.id);
-  }
-
-  const { data: updated, error: updateError } = await updateQuery.select().maybeSingle();
-
-  if (updateError) {
-    throw new Error(`Failed to decline repair request: ${updateError.message}`);
+  if (declineError) {
+    throw new Error(`Failed to decline repair request: ${declineError.message}`);
   }
 
   if (!updated) {
     throw new Error(
       "This repair request could not be declined because its status or assignment changed. Please refresh.",
     );
-  }
-
-  await supabase.from("repair_timeline").insert({
-    repair_request_id: repair.id,
-    status: "REQUESTED",
-    note: `Technician declined job (${trimmedReason}). Returned to dispatch queue.`,
-    created_by_role: profile.role,
-    created_by_id: profile.id,
-  });
-
-  // Notify admin and farmer
-  try {
-    await createNotification({
-      recipient_role: "admin",
-      notification_text: `Repair ${repair.job_number} declined by technician (${trimmedReason}) — needs reassignment.`,
-      link_target: `/admin/repair/${repair.id}`,
-    });
-    await createNotification({
-      recipient_role: "farmer",
-      recipient_user_id: repair.farmer_id,
-      notification_text: `Technician declined repair ${repair.job_number} (${trimmedReason}). Reassignment in progress.`,
-      link_target: `/farmer/repair/${repair.id}`,
-    });
-  } catch (notifErr) {
-    console.warn("[TerraByte] Warning: Failed to send decline notifications:", notifErr);
   }
 
   return updated;
@@ -2335,104 +2067,26 @@ export async function completeRepair(
     );
   }
 
-  const now = new Date().toISOString();
-  const completionData = {
-    notes: trimmedNotes,
-    photo: input.photo || null,
-    tested: Boolean(input.tested),
-    completed_at: now,
-  };
-
-  let updateQuery = supabase
-    .from("repair_requests")
-    .update({
-      status: "COMPLETED",
-      is_testing: false,
-      completion_details: completionData as Json,
-      status_since: now,
-    })
-    .eq("id", repair.id)
-    .eq("status", "IN_PROGRESS");
-
-  if (profile.role !== "admin") {
-    updateQuery = updateQuery.eq("technician_id", profile.id);
-  }
-
-  const { data: updated, error: updateError } = await updateQuery.select().maybeSingle();
-
-  if (updateError) {
-    throw new Error(`Failed to complete repair: ${updateError.message}`);
-  }
-
-  if (!updated) {
-    throw new Error(
-      "This repair is no longer in progress or its assignment changed. Please refresh.",
-    );
-  }
-
-  await supabase.from("repair_timeline").insert({
-    repair_request_id: repair.id,
-    status: "COMPLETED",
-    note: `Repair completed & verified: "${trimmedNotes}"`,
-    created_by_role: profile.role,
-    created_by_id: profile.id,
+  // Execute atomic completion, service_history insertion, equipment restore & notifications via server RPC
+  const { error: completeError } = await supabase.rpc("complete_repair", {
+    p_repair_request_id: repair.id,
+    p_notes: trimmedNotes,
+    p_photo: input.photo || null,
+    p_tested: Boolean(input.tested),
   });
 
-  // Restore equipment to Operational if no other active repairs exist
-  const { data: otherActive } = await supabase
+  if (completeError) {
+    throw new Error(`Failed to complete repair: ${completeError.message}`);
+  }
+
+  const { data: updated, error: reloadErr } = await supabase
     .from("repair_requests")
-    .select("id")
-    .eq("equipment_id", repair.equipment_id)
-    .neq("id", repair.id)
-    .not("status", "in", '("COMPLETED","CANCELLED")');
+    .select("*")
+    .eq("id", repair.id)
+    .single();
 
-  if (!otherActive || otherActive.length === 0) {
-    const { error: eqError } = await supabase
-      .from("equipment")
-      .update({ status: "Operational" })
-      .eq("id", repair.equipment_id);
-
-    if (eqError) {
-      console.warn(
-        `[TerraByte] Warning: Failed to set equipment to Operational: ${eqError.message}`,
-      );
-    }
-  }
-
-  // Auto-generate verified service history record bound to equipment
-  try {
-    await createServiceHistoryFromRepair(repair.id);
-  } catch (shErr) {
-    console.warn(
-      `[TerraByte] Warning: Failed to auto-generate service history on completion:`,
-      shErr,
-    );
-  }
-
-  // Notify farmer that repair is completed and machinery is ready
-  try {
-    await createNotification({
-      recipient_role: "farmer",
-      recipient_user_id: repair.farmer_id,
-      notification_text: `Repair ${repair.job_number} has been completed and saved to service history.`,
-      link_target: `/farmer/repair/${repair.id}`,
-    });
-  } catch (notifErr) {
-    console.warn("[TerraByte] Warning: Failed to send completion notification:", notifErr);
-  }
-
-  // Notify Service Centre (admin) that repair is completed and verified
-  try {
-    await createNotification({
-      recipient_role: "admin",
-      notification_text: `Repair ${repair.job_number} completed & verified by technician. Ready for review.`,
-      link_target: `/admin/repair/${repair.id}`,
-    });
-  } catch (adminNotifErr) {
-    console.warn(
-      "[TerraByte] Warning: Failed to send admin completion notification:",
-      adminNotifErr,
-    );
+  if (reloadErr || !updated) {
+    throw new Error(`Failed to load completed repair request: ${reloadErr?.message}`);
   }
 
   return updated;

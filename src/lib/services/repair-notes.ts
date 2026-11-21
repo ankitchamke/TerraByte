@@ -166,7 +166,17 @@ export async function addRepairNote(
     );
   }
 
-  // 3. Lifecycle check: terminal states reject note addition
+  // 3. Lifecycle check: pre-acceptance REQUESTED lock (non-admin), cancellation hold, and terminal states
+  if (!isAdmin && repair.status === "REQUESTED") {
+    throw new Error(
+      "Pre-acceptance restriction: Accept the repair job before adding notes or checklists.",
+    );
+  }
+
+  if (!isAdmin && repair.status === "CANCELLATION_REQUESTED") {
+    throw new Error("Cannot add note: Repair request is currently on cancellation review hold.");
+  }
+
   if (repair.status === "COMPLETED" || repair.status === "CANCELLED") {
     throw new Error(`Cannot add note: Repair request is ${repair.status.toLowerCase()}.`);
   }
@@ -257,7 +267,19 @@ export async function updateDiagnosis(
     );
   }
 
-  // 3. Lifecycle check: terminal states reject diagnosis update
+  // 3. Lifecycle check: pre-acceptance REQUESTED lock (non-admin), cancellation hold, and terminal states
+  if (!isAdmin && repair.status === "REQUESTED") {
+    throw new Error(
+      "Pre-acceptance restriction: Accept the repair job before updating diagnostic findings.",
+    );
+  }
+
+  if (!isAdmin && repair.status === "CANCELLATION_REQUESTED") {
+    throw new Error(
+      "Cannot update diagnosis: Repair request is currently on cancellation review hold.",
+    );
+  }
+
   if (repair.status === "COMPLETED" || repair.status === "CANCELLED") {
     throw new Error(`Cannot update diagnosis: Repair request is ${repair.status.toLowerCase()}.`);
   }

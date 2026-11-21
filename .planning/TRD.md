@@ -23,13 +23,13 @@ TerraByte is a specialized digital agricultural equipment repair operating syste
 | **UI Components & Icons** | Radix UI + Lucide React | **Implemented** | Accessible headless primitives, responsive sheets, agricultural icons |
 | **State & Cache Management**| TanStack Query v5 | **Implemented** | Query deduplication, cache invalidation, and optimistic UI updates |
 | **Authentication & IAM** | Supabase Auth (Native) | **Implemented** | Email/Password, decoupled profiles (`profile_auth_secrets`), role guards |
-| **Database & Schema** | Supabase (PostgreSQL 17) | **Implemented** | 23 domain tables (Phases 1–14), transactional RPCs, triggers, and strict RLS/DAC |
+| **Database & Schema** | Supabase (PostgreSQL 17) | **Implemented (25 Public Tables)** | 23 tables (Ph 1–14) + **2 M1 tables** (`equipment_hour_logs`, `equipment_hour_corrections`), `47` migrations cumulative (`Option B` clean-install verified), strict RLS/DAC & 3-layer `terrabyte.equipment_op` guard |
 | **Real-Time Synchronization**| Supabase Realtime (WebSocket)| **Implemented** | Scoped `postgres_changes` with 300ms client debouncing & OCC |
 | **AI Visual Diagnostics** | Google Gemini 3.5 Flash-Lite | **Implemented (Ph 11)** | Server-side `/api/assess-visual-defect`, claim token verification, fail-closed consent, fail-open submission |
 | **Routing & Distance Engine**| OSRM (Open Source Routing) | **Implemented (Ph 8 & 14)** | Registered workshop driving distance and travel ETA via OSRM; Haversine strictly banned |
-| **Localization & Fonts** | English, Hindi & Marathi (`en` \| `hi` \| `mr`) | **Implemented (Ph 12)** | Farmer Portal trilingual parity + Noto Sans Devanagari typography; canonical Whisper voice input preserved |
-| **Preventive Intelligence & Offline** | Rules Engine, SW Cache & IndexedDB Outbox | **Planned (Ph 15)** | Proposed M1–M5: hour ledger, Vidarbha calendar/alerts, 1-click packages, checklists/SW read cache, idempotent sync |
-| **Hosting & Serverless** | Nitro / Vercel Serverless | **Implemented** | `vercel` serverless preset via `vite build` (`1.32s SSR / 3.35s–3.42s client` at Ph 14 closure) |
+| **Localization & Fonts** | English, Hindi & Marathi (`en` \| `hi` \| `mr`) | **Implemented (Ph 12 + Ph 15 M1)** | Farmer Portal trilingual parity (`phase15.ts`) + Noto Sans Devanagari typography; canonical Whisper voice input preserved |
+| **Preventive Intelligence & Offline** | Operating Hours (M1) + Rules Engine & Offline Outbox (M2–M5) | **M1 Completed Local PG17 (`M2–M6` Pending)** | **M1 Implemented**: Option A hour ledger/corrections & audited moderation, uniform `'REQUESTED'` lock, server lifecycle & `decline_repair_request()` + `submit_workshop_dropoff_repair()` RPCs, revoked tech/client `equipment` status DAC/RLS, Strategy B `on_auth_user_created` restoration. **M2–M6 Pending**: OEM/ICAR-gated rules & Vidarbha calendar (`M2`), curated packages (`M3`), checklists & SW read cache (`M4`), Tech-only idempotent sync (`M5`), env reconciliation (`M6`) |
+| **Hosting & Serverless** | Nitro / Vercel Serverless | **Implemented** | `vercel` serverless preset via `vite build` (`2.48s` SSR / `3.38s` client production build verified post-M1) |
 
 ---
 
@@ -167,10 +167,10 @@ stateDiagram-v2
 ## 6. Database Schema & Migration Architecture
 
 > [!IMPORTANT]
-> **Implementation Scope & Proposed Designs Notice**:  
-> Schemas, tables, RPCs, and RLS policies for future phases (Phase 15+ and any post-Gate-S1 work) represent **proposed engineering designs**. They are not approved or finalized until unresolved product decisions are closed and their respective phase implementation plan is approved.
+> **Implemented M1 Scope vs. Pending M2–M6 & Governance Proposals Notice**:  
+> Phase 15 [`PHASE15_IMPLEMENTATION_PLAN.md`](../docs/audits/phase-15/PHASE15_IMPLEMENTATION_PLAN.md) (`D1–D10`, **Option A**, **Uniform Pre-Acceptance `'REQUESTED'` Restriction**, and **`decline_repair_request()` Server RPC Migration**) authorized **Milestone M1**, which is now **COMPLETED & locally verified on PG17** (`20261110000000_phase15_m1_hours_lifecycle_auth.sql`, bringing implemented public tables to `25`: `23` Phase 1–14 + `equipment_hour_logs` & `equipment_hour_corrections`, with `7` M2–M5 tables pending toward the `32`-table post-Phase-15 target). Hosted `auth.users` trigger ownership/privileges remain a mandatory M6 / Phase 17 pre-deployment gate. Future governance proposals (`ADR-009` Gate S1 / `ADR-010`) also remain **Proposed / Pending Approval** (`ADR-009` gates M6/S1 staging exposure; `ADR-010` awaits the security-governance gate; Production exclusive to **Phase 17**).
 
-### 6.1 Database Tables Overview (23 Implemented Public Tables, Phases 1–14)
+### 6.1 Database Tables Overview (`25` Implemented Public Tables: `23` Ph 1–14 + `2` Ph 15 M1; `7` M2–M5 Planned = `32` Post-Ph-15 Target)
 
 ```mermaid
 erDiagram
@@ -195,7 +195,7 @@ erDiagram
 ```
 
 1. **Core Profiles & Auth**: `public.profiles`, `public.profile_contacts`, `public.profile_auth_secrets` *(Phase 10)*.
-2. **Fleet & Facilities**: `public.equipment`, `public.repair_facilities` *(Phase 13)*, `public.facility_memberships` *(Phase 13, roles `OWNER`, `MANAGER`, `TECHNICIAN`)*, `public.facility_bay_reservations` *(Phase 14)*.
+2. **Fleet & Facilities**: `public.equipment` *(extended in Ph 15 M1 w/ `baseline_hours`, `baseline_established_at`, `hours_updated_at`, `hours_updated_by`, `last_meter_source`, `is_immobile`, `primary_crop`)*, `public.equipment_hour_logs` *(Phase 15 M1)*, `public.equipment_hour_corrections` *(Phase 15 M1)*, `public.repair_facilities` *(Phase 13)*, `public.facility_memberships` *(Phase 13, roles `OWNER`, `MANAGER`, `TECHNICIAN`)*, `public.facility_bay_reservations` *(Phase 14)*.
 3. **Repairs & Dispatch**: `public.repair_requests` *(stores Phase 11 visual diagnostics inside `assessment` JSONB under `visualDiagnostics`, plus Phase 14 `delivery_mode`, `is_immobile`, and `drop_off_receipt_number`)*, `public.repair_dispatch_locations`, `public.repair_timeline`, `public.repair_messages`, `public.repair_notes`, `public.repair_assignment_history` *(Phase 14 M5)*, `public.quotes`, `public.quote_items`.
 4. **Technicians & Reviews**: `public.technician_profiles`, `public.technician_reviews` *(Phase 13)*.
 5. **Spare Parts Depot (Phase 9)**: `public.service_centre_parts`, `public.service_centre_part_requests`, `public.service_centre_stock_audit`, `public.service_centre_part_sales`.
@@ -209,9 +209,11 @@ erDiagram
 - `get_session_profile()`: Parameterless profile resolution decoupled from `auth.users.id` *(Phase 10)*.
 - `reserve_workshop_bay()` / `renew_workshop_bay_reservation()` / `execute_workshop_dropoff_checkin()` / `release_cancelled_workshop_equipment()` *(Phase 14 M1/M4)*: Atomic drop-off bay occupancy & `RCP-TB-*` custody management.
 - `admin_dispatch_technician()` / `farmer_request_technician()` / `get_repair_assignment_history()` *(Phase 14 M5)*: OCC-guarded manual dispatch, reassignment & DAC-enforced audit trail.
+- `record_equipment_hours()` / `request_equipment_hour_correction()` / `review_equipment_hour_correction()` / `admin_moderate_equipment_hours()` *(Phase 15 M1)*: Option A operating-hour ledger, downward typo corrections & audited Admin moderation.
+- `submit_workshop_dropoff_repair()` / `create_breakdown_repair_request()` / `complete_repair()` / `cancel_repair_request()` / `approve_repair_cancellation()` / `decline_repair_request()` *(Phase 15 M1)*: `OWNER TO postgres` server-authoritative lifecycle & decline RPCs wrapped in 3-layer `terrabyte.equipment_op` guards and canonical total lock order (`equipment -> repair_facilities -> repair_requests -> child tables`).
 
 ### 6.3 Proposed Delivery Sequence & Two-Layer Security Governance (`ADR-009` / `ADR-010` — Pending Project Owner Approval)
-- **Proposed Delivery Pipeline (`ADR-009` — Pending Project Owner Approval)**: `Phase 15 (Preventive & Offline)` $\rightarrow$ `Checkpoint S1 (Non-numbered Pre-Phase 16 Staging Gate, strictly separate from Phase 17: Backup Verification + Migration Compatibility Inspection + Recovery Plan + Decoupled Staging DB Catch-up [Phases 13+14+15] + Post-Migration Phase 13/14 Invariant Verification -> build:staging Deploy -> Multi-Portal Audit & Screenshots)` $\rightarrow$ `Phase 16 (Complete UI/UX Redesign & Homepage Localisation)` $\rightarrow$ `Phase 17 (Master QA, Independent Security Audit & Exclusive Prod Cutover hwdrypkvszwrcraujctw)`.
+- **Proposed Delivery Pipeline (`ADR-009` — Pending Project Owner Approval)**: `Phase 15 (Preventive & Offline)` $\rightarrow$ `Checkpoint S1 (Non-numbered Pre-Phase 16 Staging Gate, strictly separate from Phase 17, bound directly to Phase 15 M6's single cumulative staging rollout: Backup Verification + Live Ledger & Migration Compatibility Inspection + Recovery Plan + Decoupled Staging DB Catch-up [Phases 13+14+15] + Post-Migration Phase 13/14/15 Invariant & Dynamic 32-Table RLS Verification -> build:staging Deploy -> Multi-Portal Audit & Screenshots)` $\rightarrow$ `Phase 16 (Complete UI/UX Redesign & Homepage Localisation)` $\rightarrow$ `Phase 17 (Master QA, Independent Security Audit & Exclusive Prod Cutover hwdrypkvszwrcraujctw)`.
 - **Proposed Security Layers (`ADR-010` — Pending Project Owner Approval)**: Basic security (RLS, DAC, `SET search_path = ''`, `current_profile_id()`/`current_user_role()`, negative tests) continues to be enforced on every milestone (Layer 1); proposed Layer 2 adds a dedicated 13-point Independent Final Security & Privacy Audit inside Phase 17 (including legacy RPC hardening audit, e.g. `20261103120000` `search_path`, and SW/IndexedDB shared-device hygiene). Historical `SECURITY DEFINER` functions must be hardened strictly through **new forward migrations**, **never** by rewriting or editing already-applied migration history.
 
 ---
@@ -230,11 +232,11 @@ erDiagram
 
 ## 8. Verification & Provisional Release Criteria
 
-- **Automated Test Suite (Historical Phase 14 Closure Baseline — Not Rerun in Docs Task)**: **430 documented passing test assertions** across **25 tracked `tests/*.test.mjs` suites** (0 failures, 0 skipped, documented at Phase 14 closure on `2026-11-09` against local PostgreSQL 17 `127.0.0.1:54332`).
-- **Production Build (Provisional Targets Pending Repeatable Baseline)**: Zero TypeScript errors, single clean build measured at `1.32s SSR / 3.35s–3.42s client` at Phase 14 closure (Vite 8.1.5 + Nitro `vercel` serverless preset); Phase 17 release criteria currently carry **provisional** targets of `< 2.0s` SSR / `< 10.0s` full clean build until repeatable baseline measurements establish final release gates.
-- **Security Audit**: 100% of public tables (`23` baseline + approved Phase 15 additions) protected by RLS; Layer 1 continuous milestone discipline + proposed Layer 2 Phase 17 Independent Final Security Audit (`ADR-010`, Pending Project Owner Approval).
+- **Automated Test Suite (Verified Locally Post-Phase-15-M1)**: **443 passing test assertions** across **27 tracked `tests/*.test.mjs` suites** (`0` failures, `0` skipped; verified on both clean `#01..#46 -> M1` PG17 [`4445.35ms`] and upgrade-path PG17 [`4071.47ms`], `25/25` public table RLS & `19/19` M1/remediated function ownership parity).
+- **Production & Staging Builds**: `npm run build:production` (`3.38s` client, `2.48s` SSR, `1.70s` Nitro, `0` errors) and `npm run build:staging` (`2.90s` client, `2.44s` SSR, `1.11s` Nitro, `0` errors) passed post-M1; Phase 17 release criteria currently carry **provisional** targets of `< 2.0s` SSR / `< 10.0s` full clean build until repeatable baseline measurements establish final release gates.
+- **Security Audit**: `25/25` implemented tables verified dynamically with RLS enabled post-M1 (`32` total public tables expected post-Phase-15 M5 via `pg_catalog.pg_tables`/`pg_policies` since historical `check_table_rls()` covers only 10 Phase 1 tables); Layer 1 continuous milestone discipline + proposed Layer 2 Phase 17 Independent Final Security Audit (`ADR-010`, Pending Project Owner Approval).
 - **Free-Tier Integrity**: `$0.00` spend verified; zero paid API keys or PITR dependencies required.
 
 ---
 
-*TRD updated: 2026-11-09 — Reconciled with Phase 14 Closure Baseline (23 Tables, `phase-15` @ `09fd6ce`), Checkpoint S1, and Two-Layer Security Governance*
+*TRD updated: 2026-11-09 — Synchronized with **Phase 15 Milestone M1 Completion** (`25` Implemented Public Tables / `47` Cumulative Migrations, `443 / 443` Tests Across `27` Suites Verified on Clean & Upgrade PG17, Strategy B Auth Restoration & 3-Layer `equipment_op` Guard; `M2–M6` Pending, `ADR-009` / `ADR-010` Pending Approval)*

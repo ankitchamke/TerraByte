@@ -391,6 +391,12 @@ export async function requestServiceCentrePart(
         );
       }
 
+      if (repair.status === "REQUESTED") {
+        throw new Error(
+          "Cannot request parts: Repair ticket is in REQUESTED status (must be accepted before requisitioning parts).",
+        );
+      }
+
       if (repair.status === "COMPLETED" || repair.status === "CANCELLED") {
         throw new Error(
           `Cannot request parts: Repair ticket is closed (status: ${repair.status}).`,

@@ -1032,9 +1032,14 @@ test(
         );
         assert.equal(eq3Multi.rows[0].is_immobile, true);
 
-        await master.query(
-          "UPDATE public.repair_requests SET status = 'COMPLETED' WHERE id = $1;",
+        // Complete multiA through legitimate complete_repair() lifecycle as assigned technician tech1
+        const multiAComp = await tech1Client.query(
+          "SELECT public.complete_repair($1, 'Axle rebuilt and field-tested under load', NULL, TRUE) AS res;",
           [multiA.rows[0].id],
+        );
+        assert.ok(
+          multiAComp.rows[0].res.repair_id,
+          "Legitimate complete_repair() must return repair_id",
         );
         eq3Multi = await master.query("SELECT is_immobile FROM public.equipment WHERE id = $1;", [
           eq3Id,
@@ -1961,6 +1966,73 @@ test(
           assert.equal(fn.public_exec, false, `PUBLIC must lack EXECUTE on ${fn.proname}`);
         }
 
+        // 6 M1-HIGH-02 routines owned by postgres with search_path='' and expected SECDEF/INVOKER
+        const m1High02Routines6 = [
+          "guard_repair_request_status_transition",
+          "complete_repair",
+          "create_quote_atomic",
+          "request_service_centre_part",
+          "record_load_test_signoff",
+          "claim_repair_visual_diagnostic",
+        ];
+        const procResH02 = await master.query(
+          `SELECT
+             p.proname,
+             r.rolname AS fn_owner,
+             p.proconfig,
+             p.prosecdef,
+             (p.prorettype = 'pg_catalog.trigger'::regtype) AS is_trigger,
+             pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_exec,
+             pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_exec,
+             EXISTS (
+               SELECT 1 FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
+               WHERE a.grantee = 0
+             ) AS public_exec,
+             COALESCE(
+               (
+                 SELECT pg_catalog.jsonb_agg(DISTINCT COALESCE(rg.rolname::text, a.grantor::text))
+                 FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
+                 LEFT JOIN pg_catalog.pg_roles rg ON rg.oid = a.grantor
+                 WHERE a.grantee <> p.proowner
+               ),
+               '[]'::jsonb
+             ) AS acl_grantors
+           FROM pg_catalog.pg_proc p
+           JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+           JOIN pg_catalog.pg_roles r ON r.oid = p.proowner
+           WHERE n.nspname = 'public'
+             AND p.proname = ANY($1::text[])
+           ORDER BY p.proname;`,
+          [m1High02Routines6],
+        );
+        assert.equal(
+          procResH02.rows.length,
+          6,
+          "All 6 M1-HIGH-02 routines must exist in public schema",
+        );
+        for (const fn of procResH02.rows) {
+          assert.equal(fn.fn_owner, "postgres", `${fn.proname} must be owned by postgres`);
+          assert.ok(
+            Array.isArray(fn.proconfig) &&
+              fn.proconfig.some((e) => e === 'search_path=""' || e === "search_path="),
+            `${fn.proname} must pin SET search_path = ''`,
+          );
+          for (const g of fn.acl_grantors) {
+            assert.equal(g, "postgres", `${fn.proname} non-owner ACL grantor must be postgres`);
+          }
+          if (fn.proname === "guard_repair_request_status_transition") {
+            assert.equal(
+              fn.prosecdef,
+              false,
+              "guard_repair_request_status_transition must be SECURITY INVOKER",
+            );
+          } else {
+            assert.equal(fn.prosecdef, true, `${fn.proname} must be SECURITY DEFINER`);
+          }
+          assert.equal(fn.anon_exec, false, `anon must lack EXECUTE on ${fn.proname}`);
+          assert.equal(fn.public_exec, false, `PUBLIC must lack EXECUTE on ${fn.proname}`);
+        }
+
         const trgRes = await master.query(
           `SELECT n.nspname, c.relname, t.tgname, t.tgenabled, p.proname, r.rolname AS fn_owner
            FROM pg_catalog.pg_trigger t
@@ -1976,12 +2048,13 @@ test(
                OR (n.nspname = 'public' AND c.relname = 'equipment' AND t.tgname = 'trg_guard_equipment_mutation')
                OR (n.nspname = 'public' AND c.relname = 'repair_requests' AND t.tgname = 'trg_sync_equipment_immobility')
                OR (n.nspname = 'public' AND c.relname = 'repair_facilities' AND t.tgname = 'trg_guard_facility_drop_off_approval')
+               OR (n.nspname = 'public' AND c.relname = 'repair_requests' AND t.tgname = 'trg_guard_repair_request_status_transition')
              );`,
         );
         assert.equal(
           trgRes.rows.length,
-          6,
-          "All 6 critical M1/BLK-B04/M1-HIGH-01 triggers must exist",
+          7,
+          "All 7 critical M1/BLK-B04/M1-HIGH-01/M1-HIGH-02 triggers must exist",
         );
         for (const trg of trgRes.rows) {
           assert.equal(trg.tgenabled, "O", `Trigger ${trg.tgname} must stay enabled ('O')`);
@@ -2006,6 +2079,55 @@ test(
           rfPolRes.rows[0].with_check,
           /is_active\s*=\s*true/i,
           "repair_facilities_update_policy must enforce WITH CHECK (is_active = TRUE)",
+        );
+
+        // M1-HIGH-02 repair_requests column DAC parity: completion_details revoked from authenticated/anon
+        const repReqDacRes = await master.query(
+          `SELECT
+             pg_catalog.has_column_privilege('authenticated', 'public.repair_requests', 'completion_details', 'UPDATE') AS auth_upd,
+             pg_catalog.has_column_privilege('anon', 'public.repair_requests', 'completion_details', 'UPDATE') AS anon_upd,
+             pg_catalog.has_column_privilege('service_role', 'public.repair_requests', 'completion_details', 'UPDATE') AS sr_upd,
+             pg_catalog.has_column_privilege('postgres', 'public.repair_requests', 'completion_details', 'UPDATE') AS pg_upd;`,
+        );
+        assert.equal(
+          repReqDacRes.rows[0].auth_upd,
+          false,
+          "authenticated must lack column UPDATE on completion_details",
+        );
+        assert.equal(
+          repReqDacRes.rows[0].anon_upd,
+          false,
+          "anon must lack column UPDATE on completion_details",
+        );
+        assert.equal(
+          repReqDacRes.rows[0].sr_upd,
+          true,
+          "service_role must retain column UPDATE on completion_details",
+        );
+        assert.equal(
+          repReqDacRes.rows[0].pg_upd,
+          true,
+          "postgres must retain column UPDATE on completion_details",
+        );
+
+        // M1-HIGH-02 quotes single INSERT policy excluding 'REQUESTED'
+        const quotePolRes = await master.query(
+          `SELECT policyname, cmd, with_check
+           FROM pg_catalog.pg_policies
+           WHERE schemaname = 'public'
+             AND tablename = 'quotes'
+             AND cmd = 'INSERT';`,
+        );
+        assert.equal(
+          quotePolRes.rows.length,
+          1,
+          "public.quotes must have exactly one INSERT policy",
+        );
+        assert.equal(quotePolRes.rows[0].policyname, "Technicians can create quotes");
+        assert.ok(
+          quotePolRes.rows[0].with_check.includes("<> ALL") &&
+            quotePolRes.rows[0].with_check.includes("'REQUESTED'::repair_status"),
+          "quotes INSERT policy with_check must exclude 'REQUESTED' status",
         );
 
         // 2. Live DML privilege boundaries across aligned & excluded tables (all rolled back)
@@ -4216,6 +4338,811 @@ test(
                   } catch {}
                 }
               },
+            );
+          },
+        );
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // TEST-15-01H: M1-HIGH-02 Pre-Acceptance 'REQUESTED' Lock, Column DAC & Direct PostgREST Hardening
+    // -------------------------------------------------------------------------
+    await t.test(
+      "TEST-15-01H: M1-HIGH-02 Pre-Acceptance 'REQUESTED' Lock, Column DAC & Direct PostgREST Hardening",
+      async (subT) => {
+        const farmerH = await seedPersona({
+          email: "farmer.h02@test.demo",
+          role: "farmer",
+          name: "Suresh H02 Deshmukh",
+          phone: "+919800008001",
+        });
+        const techH = await seedPersona({
+          email: "tech.h02@test.demo",
+          role: "technician",
+          name: "Ramesh H02 Tech",
+          phone: "+919800008002",
+        });
+        const techOtherH = await seedPersona({
+          email: "techother.h02@test.demo",
+          role: "technician",
+          name: "Dinesh H02 Tech",
+          phone: "+919800008003",
+        });
+
+        await master.query(
+          `INSERT INTO public.technician_profiles (profile_id, workshop_name, is_verified, is_available, phone)
+           VALUES
+             ($1, 'H02 Garage', TRUE, TRUE, '+919800008002'),
+             ($2, 'Other H02 Garage', TRUE, TRUE, '+919800008003')
+           ON CONFLICT (profile_id) DO UPDATE SET is_verified = TRUE, is_available = TRUE;`,
+          [techH.profileId, techOtherH.profileId],
+        );
+
+        const eqHRes = await master.query(
+          `INSERT INTO public.equipment (farmer_id, type, make, model, serial_number, operating_hours)
+           VALUES ($1, 'Tractor', 'Mahindra', '575 DI', 'SN-H02-001', 150)
+           RETURNING id;`,
+          [farmerH.profileId],
+        );
+        const eqHId = eqHRes.rows[0].id;
+
+        const farmerClient = await trackClient(farmerH.authId);
+        const techClient = await trackClient(techH.authId);
+        const techOtherClient = await trackClient(techOtherH.authId);
+
+        // Fetch or create catalog part for parts request testing
+        const partCheck = await master.query("SELECT id FROM public.service_centre_parts LIMIT 1;");
+        let partHId;
+        if (partCheck.rows.length > 0) {
+          partHId = partCheck.rows[0].id;
+        } else {
+          const partRes = await master.query(
+            `INSERT INTO public.service_centre_parts (service_centre_id, part_number, name, category, unit_cost, retail_price, stock_quantity)
+             VALUES ($1, 'PART-H02-001', 'Drive Belt H02', 'Engine', 350.00, 500.00, 20)
+             RETURNING id;`,
+            [admin.profileId],
+          );
+          partHId = partRes.rows[0].id;
+        }
+
+        // TEST-15-01H.1: Direct technician update to COMPLETED fails closed (42501: DIRECT_COMPLETION_DISALLOWED)
+        await subT.test(
+          "TEST-15-01H.1: Direct client UPDATE repair_requests SET status = 'COMPLETED' fails 42501",
+          async () => {
+            const repComp = await master.query(
+              `INSERT INTO public.repair_requests (job_number, equipment_id, farmer_id, technician_id, status, delivery_mode, load_test_passed, symptoms, location)
+               VALUES ('TB-H02-COMP-1', $1, $2, $3, 'IN_PROGRESS', 'DOORSTEP', TRUE, ARRAY['Brakes'], 'Farm')
+               RETURNING id;`,
+              [eqHId, farmerH.profileId, techH.profileId],
+            );
+            const repCompId = repComp.rows[0].id;
+
+            await expectSqlFailure(
+              () =>
+                techClient.query(
+                  "UPDATE public.repair_requests SET status = 'COMPLETED' WHERE id = $1;",
+                  [repCompId],
+                ),
+              /42501.*DIRECT_COMPLETION_DISALLOWED/,
+              "Direct technician UPDATE to COMPLETED must fail 42501 DIRECT_COMPLETION_DISALLOWED",
+            );
+            await expectSqlFailure(
+              () =>
+                farmerClient.query(
+                  "UPDATE public.repair_requests SET status = 'COMPLETED' WHERE id = $1;",
+                  [repCompId],
+                ),
+              /42501.*DIRECT_COMPLETION_DISALLOWED/,
+              "Direct farmer UPDATE to COMPLETED must fail 42501 DIRECT_COMPLETION_DISALLOWED",
+            );
+          },
+        );
+
+        // TEST-15-01H.2: Direct column DAC update to completion_details fails closed (42501)
+        await subT.test(
+          "TEST-15-01H.2: Direct column DAC update to completion_details fails closed (42501)",
+          async () => {
+            const repComp = await master.query(
+              `INSERT INTO public.repair_requests (job_number, equipment_id, farmer_id, technician_id, status, delivery_mode, load_test_passed, symptoms, location)
+               VALUES ('TB-H02-COMP-2', $1, $2, $3, 'IN_PROGRESS', 'DOORSTEP', TRUE, ARRAY['Brakes'], 'Farm')
+               RETURNING id;`,
+              [eqHId, farmerH.profileId, techH.profileId],
+            );
+            const repCompId = repComp.rows[0].id;
+
+            await expectSqlFailure(
+              () =>
+                techClient.query(
+                  `UPDATE public.repair_requests SET completion_details = '{"bypass": true}'::jsonb WHERE id = $1;`,
+                  [repCompId],
+                ),
+              "42501",
+              "Direct technician UPDATE on completion_details must fail 42501 (column DAC)",
+            );
+            await expectSqlFailure(
+              () =>
+                farmerClient.query(
+                  `UPDATE public.repair_requests SET completion_details = '{"bypass": true}'::jsonb WHERE id = $1;`,
+                  [repCompId],
+                ),
+              "42501",
+              "Direct farmer UPDATE on completion_details must fail 42501 (column DAC)",
+            );
+          },
+        );
+
+        // TEST-15-01H.3: GUC spoofing (SET LOCAL terrabyte.repair_op = 'complete_repair') fails closed (42501)
+        await subT.test(
+          "TEST-15-01H.3: GUC spoofing SET LOCAL terrabyte.repair_op fails closed (42501)",
+          async () => {
+            const repComp = await master.query(
+              `INSERT INTO public.repair_requests (job_number, equipment_id, farmer_id, technician_id, status, delivery_mode, load_test_passed, symptoms, location)
+               VALUES ('TB-H02-COMP-3', $1, $2, $3, 'IN_PROGRESS', 'DOORSTEP', TRUE, ARRAY['Brakes'], 'Farm')
+               RETURNING id;`,
+              [eqHId, farmerH.profileId, techH.profileId],
+            );
+            const repCompId = repComp.rows[0].id;
+
+            await expectSqlFailure(
+              async () => {
+                await techClient.query("BEGIN;");
+                try {
+                  await techClient.query("SET LOCAL terrabyte.repair_op = 'complete_repair';");
+                  await techClient.query(
+                    "UPDATE public.repair_requests SET status = 'COMPLETED' WHERE id = $1;",
+                    [repCompId],
+                  );
+                } finally {
+                  await techClient.query("ROLLBACK;");
+                }
+              },
+              /42501.*DIRECT_COMPLETION_DISALLOWED/,
+              "GUC spoofing by authenticated technician must fail 42501 DIRECT_COMPLETION_DISALLOWED",
+            );
+          },
+        );
+
+        // TEST-15-01H.4: Farmer direct update from REQUESTED fails closed
+        await subT.test(
+          "TEST-15-01H.4: Farmer direct update from REQUESTED fails closed",
+          async () => {
+            const reqFarmer = await master.query(
+              `INSERT INTO public.repair_requests (job_number, equipment_id, farmer_id, status, delivery_mode, symptoms, location)
+               VALUES ('TB-H02-REQ-1', $1, $2, 'REQUESTED', 'DOORSTEP', ARRAY['Hydraulics'], 'Field')
+               RETURNING id;`,
+              [eqHId, farmerH.profileId],
+            );
+            const reqFarmerId = reqFarmer.rows[0].id;
+
+            await expectSqlFailure(
+              () =>
+                farmerClient.query(
+                  "UPDATE public.repair_requests SET status = 'ACCEPTED' WHERE id = $1;",
+                  [reqFarmerId],
+                ),
+              /42501.*UNAUTHORIZED_STATUS_TRANSITION/,
+              "Farmer direct UPDATE to ACCEPTED must fail 42501 UNAUTHORIZED_STATUS_TRANSITION",
+            );
+            await expectSqlFailure(
+              () =>
+                farmerClient.query(
+                  "UPDATE public.repair_requests SET status = 'QUOTE_PENDING' WHERE id = $1;",
+                  [reqFarmerId],
+                ),
+              /22000.*INVALID_PRE_ACCEPTANCE_TRANSITION/,
+              "Farmer direct UPDATE to QUOTE_PENDING must fail 22000 INVALID_PRE_ACCEPTANCE_TRANSITION",
+            );
+            await expectSqlFailure(
+              () =>
+                farmerClient.query(
+                  "UPDATE public.repair_requests SET status = 'QUOTE_REVISED' WHERE id = $1;",
+                  [reqFarmerId],
+                ),
+              /22000.*INVALID_PRE_ACCEPTANCE_TRANSITION/,
+              "Farmer direct UPDATE to QUOTE_REVISED must fail 22000 INVALID_PRE_ACCEPTANCE_TRANSITION",
+            );
+            await expectSqlFailure(
+              () =>
+                farmerClient.query(
+                  "UPDATE public.repair_requests SET status = 'IN_PROGRESS' WHERE id = $1;",
+                  [reqFarmerId],
+                ),
+              /22000.*INVALID_PRE_ACCEPTANCE_TRANSITION/,
+              "Farmer direct UPDATE to IN_PROGRESS must fail 22000 INVALID_PRE_ACCEPTANCE_TRANSITION",
+            );
+            await expectSqlFailure(
+              () =>
+                farmerClient.query(
+                  "UPDATE public.repair_requests SET status = 'WAITING_FOR_PARTS' WHERE id = $1;",
+                  [reqFarmerId],
+                ),
+              /22000.*INVALID_PRE_ACCEPTANCE_TRANSITION/,
+              "Farmer direct UPDATE to WAITING_FOR_PARTS must fail 22000 INVALID_PRE_ACCEPTANCE_TRANSITION",
+            );
+          },
+        );
+
+        // TEST-15-01H.5: Technician direct update from REQUESTED fails closed
+        await subT.test(
+          "TEST-15-01H.5: Technician direct update from REQUESTED fails closed",
+          async () => {
+            const reqTech = await master.query(
+              `INSERT INTO public.repair_requests (job_number, equipment_id, farmer_id, technician_id, status, delivery_mode, symptoms, location)
+               VALUES ('TB-H02-REQ-2', $1, $2, $3, 'REQUESTED', 'DOORSTEP', ARRAY['Electrical'], 'Field')
+               RETURNING id;`,
+              [eqHId, farmerH.profileId, techH.profileId],
+            );
+            const reqTechId = reqTech.rows[0].id;
+
+            await expectSqlFailure(
+              () =>
+                techClient.query(
+                  "UPDATE public.repair_requests SET status = 'QUOTE_PENDING' WHERE id = $1;",
+                  [reqTechId],
+                ),
+              /22000.*INVALID_PRE_ACCEPTANCE_TRANSITION/,
+              "Technician direct UPDATE to QUOTE_PENDING on REQUESTED must fail 22000",
+            );
+            await expectSqlFailure(
+              () =>
+                techClient.query(
+                  "UPDATE public.repair_requests SET status = 'QUOTE_REVISED' WHERE id = $1;",
+                  [reqTechId],
+                ),
+              /22000.*INVALID_PRE_ACCEPTANCE_TRANSITION/,
+              "Technician direct UPDATE to QUOTE_REVISED on REQUESTED must fail 22000",
+            );
+            await expectSqlFailure(
+              () =>
+                techClient.query(
+                  "UPDATE public.repair_requests SET status = 'IN_PROGRESS' WHERE id = $1;",
+                  [reqTechId],
+                ),
+              /22000.*INVALID_PRE_ACCEPTANCE_TRANSITION/,
+              "Technician direct UPDATE to IN_PROGRESS on REQUESTED must fail 22000",
+            );
+            await expectSqlFailure(
+              () =>
+                techClient.query(
+                  "UPDATE public.repair_requests SET status = 'WAITING_FOR_PARTS' WHERE id = $1;",
+                  [reqTechId],
+                ),
+              /22000.*INVALID_PRE_ACCEPTANCE_TRANSITION/,
+              "Technician direct UPDATE to WAITING_FOR_PARTS on REQUESTED must fail 22000",
+            );
+            await expectSqlFailure(
+              () =>
+                techClient.query(
+                  "UPDATE public.repair_requests SET status = 'COMPLETED' WHERE id = $1;",
+                  [reqTechId],
+                ),
+              /(22000.*CANNOT_COMPLETE_WITHOUT_LOAD_TEST|42501.*DIRECT_COMPLETION_DISALLOWED)/,
+              "Technician direct UPDATE to COMPLETED on REQUESTED must fail closed",
+            );
+          },
+        );
+
+        // TEST-15-01H.6: Sibling RPC & RLS blocks on REQUESTED
+        await subT.test(
+          "TEST-15-01H.6: Sibling RPC & RLS blocks on REQUESTED repair ticket",
+          async () => {
+            const reqSib = await master.query(
+              `INSERT INTO public.repair_requests (
+                 job_number, equipment_id, farmer_id, technician_id, status, delivery_mode, symptoms, location,
+                 photos, assessment
+               ) VALUES (
+                 'TB-H02-REQ-3', $1, $2, $3, 'REQUESTED', 'DOORSTEP', ARRAY['Transmission'], 'Field',
+                 ARRAY['https://storage.terrabyte.test/repairs/photo_sib.jpg'],
+                 '{"visualDiagnostics": {"consent": {"optInGranted": true}}}'::jsonb
+               ) RETURNING id;`,
+              [eqHId, farmerH.profileId, techH.profileId],
+            );
+            const reqSibId = reqSib.rows[0].id;
+
+            // a. create_quote_atomic on REQUESTED
+            await expectSqlFailure(
+              () =>
+                techClient.query(
+                  `SELECT public.create_quote_atomic($1, 'Labour notes', 1000, 18, '2 days', 'Warranty', '[]'::jsonb);`,
+                  [reqSibId],
+                ),
+              /22000.*Cannot create quote: Repair ticket is in REQUESTED status/,
+              "create_quote_atomic on REQUESTED must fail 22000",
+            );
+
+            // b. Direct quotes INSERT via RLS on REQUESTED
+            await expectSqlFailure(
+              () =>
+                techClient.query(
+                  `INSERT INTO public.quotes (repair_request_id, technician_id, labour_amount, tax_percent, labour_description, estimated_completion)
+                   VALUES ($1, $2, 1000, 18, 'Labour notes', '2 days');`,
+                  [reqSibId, techH.profileId],
+                ),
+              "42501",
+              "Direct quote INSERT on REQUESTED repair must fail 42501 RLS policy",
+            );
+
+            // c. request_service_centre_part on REQUESTED
+            await expectSqlFailure(
+              () =>
+                techClient.query(
+                  `SELECT public.request_service_centre_part($1, $2, 1, 'Need belt');`,
+                  [reqSibId, partHId],
+                ),
+              /22000.*Cannot request parts for repair in REQUESTED status/,
+              "request_service_centre_part on REQUESTED must fail 22000",
+            );
+
+            // d. record_load_test_signoff on REQUESTED
+            await expectSqlFailure(
+              () =>
+                techClient.query(
+                  `SELECT public.record_load_test_signoff($1, TRUE, 'Engine temp normal 85C, pressure 4.2 bar');`,
+                  [reqSibId],
+                ),
+              /22000.*INVALID_STATUS.*REQUESTED/,
+              "record_load_test_signoff on REQUESTED must fail 22000",
+            );
+
+            // e. record_load_test_signoff on WAITING_FOR_PARTS
+            const reqPartsHold = await master.query(
+              `INSERT INTO public.repair_requests (job_number, equipment_id, farmer_id, technician_id, status, delivery_mode, symptoms, location)
+               VALUES ('TB-H02-WFP-1', $1, $2, $3, 'WAITING_FOR_PARTS', 'DOORSTEP', ARRAY['Clutch'], 'Field')
+               RETURNING id;`,
+              [eqHId, farmerH.profileId, techH.profileId],
+            );
+            await expectSqlFailure(
+              () =>
+                techClient.query(
+                  `SELECT public.record_load_test_signoff($1, TRUE, 'Engine temp normal 85C, pressure 4.2 bar');`,
+                  [reqPartsHold.rows[0].id],
+                ),
+              /22000.*INVALID_STATUS.*WAITING_FOR_PARTS/,
+              "record_load_test_signoff on WAITING_FOR_PARTS must fail 22000",
+            );
+
+            // f. claim_repair_visual_diagnostic by technician on REQUESTED
+            const claimTechRes = await techClient.query(
+              `SELECT public.claim_repair_visual_diagnostic($1, FALSE) AS res;`,
+              [reqSibId],
+            );
+            assert.equal(claimTechRes.rows[0].res.success, false);
+            assert.equal(
+              claimTechRes.rows[0].res.error,
+              "CANNOT_CLAIM_DIAGNOSTIC_UNACCEPTED_REQUEST",
+            );
+          },
+        );
+
+        // TEST-15-01H.7: Farmer visual diagnostic claim succeeds on REQUESTED with consent and photos
+        await subT.test(
+          "TEST-15-01H.7: Farmer visual diagnostic claim succeeds on REQUESTED with consent and photos",
+          async () => {
+            const reqVd = await master.query(
+              `INSERT INTO public.repair_requests (
+                 job_number, equipment_id, farmer_id, status, delivery_mode, symptoms, location,
+                 photos, assessment
+               ) VALUES (
+                 'TB-H02-VD-1', $1, $2, 'REQUESTED', 'DOORSTEP', ARRAY['Belt worn'], 'Field',
+                 ARRAY['https://storage.terrabyte.test/repairs/photo1.jpg'],
+                 '{"visualDiagnostics": {"consent": {"optInGranted": true}}}'::jsonb
+               ) RETURNING id;`,
+              [eqHId, farmerH.profileId],
+            );
+            const reqVdId = reqVd.rows[0].id;
+
+            const claimFarmerRes = await farmerClient.query(
+              `SELECT public.claim_repair_visual_diagnostic($1, FALSE) AS res;`,
+              [reqVdId],
+            );
+            assert.equal(
+              claimFarmerRes.rows[0].res.success,
+              true,
+              "Farmer intake diagnostic on REQUESTED must succeed",
+            );
+            assert.ok(claimFarmerRes.rows[0].res.claim_token, "Must return claim_token");
+          },
+        );
+
+        // TEST-15-01H.8: Admin force-rescan visual diagnostic claim succeeds on REQUESTED
+        await subT.test(
+          "TEST-15-01H.8: Admin force-rescan visual diagnostic claim succeeds on REQUESTED",
+          async () => {
+            const reqVdAdmin = await master.query(
+              `INSERT INTO public.repair_requests (
+                 job_number, equipment_id, farmer_id, status, delivery_mode, symptoms, location,
+                 photos, assessment
+               ) VALUES (
+                 'TB-H02-VD-2', $1, $2, 'REQUESTED', 'DOORSTEP', ARRAY['Gear tooth chipped'], 'Field',
+                 ARRAY['https://storage.terrabyte.test/repairs/photo2.jpg'],
+                 '{"visualDiagnostics": {"status": "FAILED", "consent": {"optInGranted": true}}}'::jsonb
+               ) RETURNING id;`,
+              [eqHId, farmerH.profileId],
+            );
+            const reqVdAdminId = reqVdAdmin.rows[0].id;
+
+            const claimAdminRes = await adminClient.query(
+              `SELECT public.claim_repair_visual_diagnostic($1, TRUE) AS res;`,
+              [reqVdAdminId],
+            );
+            assert.equal(
+              claimAdminRes.rows[0].res.success,
+              true,
+              "Admin force-rescan on REQUESTED must succeed",
+            );
+            assert.ok(claimAdminRes.rows[0].res.claim_token, "Must return claim_token for admin");
+          },
+        );
+
+        // TEST-15-01H.9: Farmer quote approval and change request succeed
+        await subT.test(
+          "TEST-15-01H.9: Farmer quote approval and change request succeed",
+          async () => {
+            const reqQ = await master.query(
+              `INSERT INTO public.repair_requests (job_number, equipment_id, farmer_id, technician_id, status, delivery_mode, symptoms, location)
+               VALUES ('TB-H02-QUOTE-1', $1, $2, $3, 'ACCEPTED', 'DOORSTEP', ARRAY['Alternator'], 'Field')
+               RETURNING id;`,
+              [eqHId, farmerH.profileId, techH.profileId],
+            );
+            const reqQId = reqQ.rows[0].id;
+
+            // Technician formulates quote -> moves to QUOTE_PENDING
+            const quoteRes = await techClient.query(
+              `SELECT public.create_quote_atomic($1, 'Alternator rewinding', 1200, 18, '1 day', '3 months', '[]'::jsonb) AS res;`,
+              [reqQId],
+            );
+            assert.ok(quoteRes.rows[0].res.id, "Quote must be created");
+
+            const checkQPending = await master.query(
+              "SELECT status FROM public.repair_requests WHERE id = $1;",
+              [reqQId],
+            );
+            assert.equal(checkQPending.rows[0].status, "QUOTE_PENDING");
+
+            // Farmer requests quote revision: update quote to REVISED and repair to QUOTE_REVISED
+            await farmerClient.query("UPDATE public.quotes SET status = 'REVISED' WHERE id = $1;", [
+              quoteRes.rows[0].res.id,
+            ]);
+            await farmerClient.query(
+              "UPDATE public.repair_requests SET status = 'QUOTE_REVISED', clarification_note = 'Can you lower labour?' WHERE id = $1;",
+              [reqQId],
+            );
+            const checkQRevised = await master.query(
+              "SELECT status FROM public.repair_requests WHERE id = $1;",
+              [reqQId],
+            );
+            assert.equal(checkQRevised.rows[0].status, "QUOTE_REVISED");
+
+            // Technician reformulates quote -> moves to QUOTE_PENDING
+            await techClient.query(
+              `SELECT public.create_quote_atomic($1, 'Alternator rewinding (discounted)', 1000, 18, '1 day', '3 months', '[]'::jsonb);`,
+              [reqQId],
+            );
+
+            // Farmer approves quote: QUOTE_PENDING -> IN_PROGRESS
+            await farmerClient.query(
+              "UPDATE public.repair_requests SET status = 'IN_PROGRESS' WHERE id = $1;",
+              [reqQId],
+            );
+            const checkQApproved = await master.query(
+              "SELECT status FROM public.repair_requests WHERE id = $1;",
+              [reqQId],
+            );
+            assert.equal(checkQApproved.rows[0].status, "IN_PROGRESS");
+          },
+        );
+
+        // TEST-15-01H.10: Full legitimate technician lifecycle
+        await subT.test(
+          "TEST-15-01H.10: Full legitimate technician lifecycle (REQUESTED -> ACCEPTED -> quote -> approve -> load test -> complete_repair())",
+          async () => {
+            // Step 1: Dedicated equipment and repair request in REQUESTED with assigned technician
+            const eqFull = await master.query(
+              `INSERT INTO public.equipment (farmer_id, type, make, model, serial_number, operating_hours)
+               VALUES ($1, 'Tractor', 'John Deere', '5050 D', 'SN-H02-FULL-001', 320)
+               RETURNING id;`,
+              [farmerH.profileId],
+            );
+            const eqFullId = eqFull.rows[0].id;
+
+            const reqFull = await master.query(
+              `INSERT INTO public.repair_requests (job_number, equipment_id, farmer_id, technician_id, status, delivery_mode, symptoms, location)
+               VALUES ('TB-H02-FULL-1', $1, $2, $3, 'REQUESTED', 'DOORSTEP', ARRAY['Hydraulic pump leakage'], 'Field')
+               RETURNING id;`,
+              [eqFullId, farmerH.profileId, techH.profileId],
+            );
+            const reqFullId = reqFull.rows[0].id;
+
+            // Step 2: Technician accepts request -> status = 'ACCEPTED'
+            await techClient.query(
+              "UPDATE public.repair_requests SET status = 'ACCEPTED' WHERE id = $1;",
+              [reqFullId],
+            );
+            const fullAccepted = await master.query(
+              "SELECT status, technician_id FROM public.repair_requests WHERE id = $1;",
+              [reqFullId],
+            );
+            assert.equal(fullAccepted.rows[0].status, "ACCEPTED");
+            assert.equal(fullAccepted.rows[0].technician_id, techH.profileId);
+
+            // Step 3: Technician formulates quote -> QUOTE_PENDING
+            const fullQuoteRes = await techClient.query(
+              `SELECT public.create_quote_atomic(
+                 $1, 'Pump seal replacement & recalibration', 1500, 18, '2 days', '6 months warranty',
+                 jsonb_build_array(
+                   jsonb_build_object('part_name', 'Pump O-Ring Kit', 'quantity', 1, 'unit_price', 400, 'part_source', 'In van stock')
+                 )
+               ) AS res;`,
+              [reqFullId],
+            );
+            const fullQuoteId = fullQuoteRes.rows[0].res.id;
+
+            // Step 4: Farmer approves quote -> IN_PROGRESS
+            await farmerClient.query(
+              "UPDATE public.quotes SET status = 'APPROVED' WHERE id = $1;",
+              [fullQuoteId],
+            );
+            await farmerClient.query(
+              "UPDATE public.repair_requests SET status = 'IN_PROGRESS' WHERE id = $1;",
+              [reqFullId],
+            );
+
+            // Step 5: Technician requisitions part -> service_centre_part_requests
+            const partReqRes = await techClient.query(
+              `SELECT public.request_service_centre_part($1, $2, 1, 'Backup pump gasket') AS res;`,
+              [reqFullId, partHId],
+            );
+            assert.ok(partReqRes.rows[0].res.part_request_id, "Part request must succeed");
+
+            // Service centre hands off requested parts
+            await master.query(
+              "UPDATE public.service_centre_part_requests SET status = 'HANDED_OFF', handed_off_at = now() WHERE id = $1;",
+              [partReqRes.rows[0].res.part_request_id],
+            );
+
+            // Step 6: Technician conducts load test sign-off -> load_test_passed = TRUE
+            const ltRes = await techClient.query(
+              `SELECT public.record_load_test_signoff($1, TRUE, 'Hydraulic pressure test 180 bar for 20 mins without leakage') AS res;`,
+              [reqFullId],
+            );
+            assert.equal(ltRes.rows[0].res.success, true);
+            assert.equal(ltRes.rows[0].res.load_test_passed, true);
+
+            // Step 7: Technician completes repair via complete_repair() RPC
+            const compResult = await techClient.query(
+              `SELECT public.complete_repair($1, 'Replaced hydraulic pump seal and load tested', NULL, TRUE) AS res;`,
+              [reqFullId],
+            );
+            assert.ok(compResult.rows[0].res.repair_id, "complete_repair must return repair_id");
+            assert.ok(
+              compResult.rows[0].res.service_history_id,
+              "complete_repair must return service_history_id",
+            );
+            assert.equal(compResult.rows[0].res.equipment_restored, true);
+
+            // Step 8: Verify repair_requests status and completion_details
+            const fullRow = await master.query(
+              "SELECT status, technician_id, completion_details FROM public.repair_requests WHERE id = $1;",
+              [reqFullId],
+            );
+            assert.equal(fullRow.rows[0].status, "COMPLETED");
+            assert.equal(fullRow.rows[0].technician_id, techH.profileId);
+            assert.equal(fullRow.rows[0].completion_details.tested, true);
+            assert.equal(
+              fullRow.rows[0].completion_details.notes,
+              "Replaced hydraulic pump seal and load tested",
+            );
+
+            // Step 9: Verify service_history record and equipment status
+            const fullSh = await master.query(
+              "SELECT equipment_id, repair_request_id, technician_profile_id, total_cost::float8 FROM public.service_history WHERE id = $1;",
+              [compResult.rows[0].res.service_history_id],
+            );
+            assert.equal(fullSh.rows[0].equipment_id, eqFullId);
+            assert.equal(fullSh.rows[0].repair_request_id, reqFullId);
+            assert.equal(fullSh.rows[0].technician_profile_id, techH.profileId);
+            assert.equal(fullSh.rows[0].total_cost, 2242);
+
+            const eqRestored = await master.query(
+              "SELECT status FROM public.equipment WHERE id = $1;",
+              [eqFullId],
+            );
+            assert.equal(eqRestored.rows[0].status, "Operational");
+
+            // Step 10: Verify session GUC is restored to empty
+            const gucCheck = await techClient.query(
+              "SELECT current_setting('terrabyte.repair_op', true) AS op;",
+            );
+            assert.ok(
+              !gucCheck.rows[0].op || gucCheck.rows[0].op === "",
+              "GUC must be restored to empty after completion",
+            );
+          },
+        );
+
+        // TEST-15-01H.11: GUC restoration verification after failing complete_repair() call
+        await subT.test(
+          "TEST-15-01H.11: GUC restoration verification after failing complete_repair() call",
+          async () => {
+            await expectSqlFailure(
+              () =>
+                techClient.query(
+                  `SELECT public.complete_repair('00000000-0000-0000-0000-000000000099'::uuid, 'Failing attempt', NULL, TRUE);`,
+                ),
+              null,
+              "complete_repair on non-existent repair must fail",
+            );
+
+            const gucFailCheck = await techClient.query(
+              "SELECT current_setting('terrabyte.repair_op', true) AS op;",
+            );
+            assert.ok(
+              !gucFailCheck.rows[0].op || gucFailCheck.rows[0].op === "",
+              "GUC must be restored to empty even after complete_repair() throws an exception",
+            );
+          },
+        );
+
+        // TEST-15-01H.12: Two-session PG17 concurrency test: concurrent decline_repair_request vs create_quote_atomic
+        await subT.test(
+          "TEST-15-01H.12: Two-session PG17 concurrency test: decline_repair_request vs create_quote_atomic",
+          async () => {
+            const reqConc = await master.query(
+              `INSERT INTO public.repair_requests (job_number, equipment_id, farmer_id, technician_id, status, delivery_mode, symptoms, location)
+               VALUES ('TB-H02-CONC-1', $1, $2, $3, 'ACCEPTED', 'DOORSTEP', ARRAY['PTO shaft bearing'], 'Field')
+               RETURNING id;`,
+              [eqHId, farmerH.profileId, techH.profileId],
+            );
+            const reqConcId = reqConc.rows[0].id;
+
+            const concClientA = new Client({ connectionString: DB_URL });
+            const concClientB = new Client({ connectionString: DB_URL });
+            await concClientA.connect();
+            await concClientB.connect();
+            try {
+              await concClientA.query("SET lock_timeout = '3s'; SET statement_timeout = '5s';");
+              await concClientB.query("SET lock_timeout = '3s'; SET statement_timeout = '5s';");
+
+              await concClientA.query(
+                `SELECT set_config('request.jwt.claim.sub', '${techH.authId}', false);`,
+              );
+              await concClientA.query("SET ROLE authenticated;");
+
+              await concClientB.query(
+                `SELECT set_config('request.jwt.claim.sub', '${techH.authId}', false);`,
+              );
+              await concClientB.query("SET ROLE authenticated;");
+
+              const results = await Promise.allSettled([
+                concClientA.query(
+                  `SELECT public.create_quote_atomic($1, 'PTO overhaul', 2000, 18, '3 days', '6 months', '[]'::jsonb);`,
+                  [reqConcId],
+                ),
+                concClientB.query(
+                  `SELECT public.decline_repair_request($1, 'Cannot source parts for vintage model') AS res;`,
+                  [reqConcId],
+                ),
+              ]);
+
+              const [resA, resB] = results;
+              if (resA.status === "rejected") {
+                assert.notEqual(
+                  resA.reason.code,
+                  "40P01",
+                  "Session A must not fail with 40P01 deadlock",
+                );
+              }
+              if (resB.status === "rejected") {
+                assert.notEqual(
+                  resB.reason.code,
+                  "40P01",
+                  "Session B must not fail with 40P01 deadlock",
+                );
+              }
+
+              assert.ok(
+                resA.status === "fulfilled" || resB.status === "fulfilled",
+                "At least one concurrent operation must resolve successfully",
+              );
+
+              const finalRow = await master.query(
+                "SELECT status, technician_id FROM public.repair_requests WHERE id = $1;",
+                [reqConcId],
+              );
+              assert.ok(
+                ["QUOTE_PENDING", "REQUESTED"].includes(finalRow.rows[0].status),
+                `Final status must be QUOTE_PENDING or REQUESTED, got ${finalRow.rows[0].status}`,
+              );
+            } finally {
+              try {
+                await concClientA.query("ROLLBACK;");
+              } catch {}
+              try {
+                await concClientB.query("ROLLBACK;");
+              } catch {}
+              try {
+                await concClientA.end();
+              } catch {}
+              try {
+                await concClientB.end();
+              } catch {}
+            }
+          },
+        );
+
+        // TEST-15-01H.13: Static UI, API & Service Layer Guards for M1-HIGH-02
+        await subT.test(
+          "TEST-15-01H.13: Static UI, API & Service Layer Guards for M1-HIGH-02",
+          async () => {
+            const rootDir = process.cwd();
+
+            // 1. Technician job page gates REQUESTED AI scans with amber banner & preserves photo inspection
+            const techJobPath = path.join(rootDir, "src/routes/technician/job/$id.tsx");
+            const techJobContent = fs.readFileSync(techJobPath, "utf8");
+            assert.match(
+              techJobContent,
+              /Accept this job to run AI diagnostic scans\./,
+              "Technician job page must render amber acceptance banner for REQUESTED jobs",
+            );
+            assert.match(
+              techJobContent,
+              /canRescan=\{r\.status\s*!==\s*["']REQUESTED["']\}/,
+              "Technician job page must pass canRescan={r.status !== 'REQUESTED'} to VisualDefectDiagnosticViewer",
+            );
+            assert.match(
+              techJobContent,
+              /photos=\{breakdownPhotos\}/,
+              "Technician job page must preserve breakdown photos inspection in read-only mode",
+            );
+
+            // 2. Visual defect API handles CANNOT_CLAIM_DIAGNOSTIC_UNACCEPTED_REQUEST cleanly (HTTP 409/400)
+            const apiPath = path.join(rootDir, "src/routes/api/assess-visual-defect.ts");
+            const apiContent = fs.readFileSync(apiPath, "utf8");
+            assert.match(
+              apiContent,
+              /CANNOT_CLAIM_DIAGNOSTIC_UNACCEPTED_REQUEST/,
+              "assess-visual-defect.ts must handle CANNOT_CLAIM_DIAGNOSTIC_UNACCEPTED_REQUEST",
+            );
+            assert.match(
+              apiContent,
+              /errCode === "CANNOT_CLAIM_DIAGNOSTIC_UNACCEPTED_REQUEST"/,
+              "assess-visual-defect.ts must map unaccepted request error to client response",
+            );
+
+            // 3. Zero client services perform raw .update({ status: "COMPLETED" }) or completion_details writes
+            const serviceFiles = [
+              "src/lib/services/repair-requests.ts",
+              "src/lib/services/quotes.ts",
+              "src/lib/services/parts-desk.ts",
+              "src/lib/services/handover.ts",
+            ];
+
+            for (const relPath of serviceFiles) {
+              const fullPath = path.join(rootDir, relPath);
+              const content = fs.readFileSync(fullPath, "utf8");
+
+              assert.doesNotMatch(
+                content,
+                /\.update\(\s*\{[^}]*status\s*:\s*["']COMPLETED["']/i,
+                `Client service ${relPath} must not perform raw .update({ status: 'COMPLETED' })`,
+              );
+
+              assert.doesNotMatch(
+                content,
+                /\.update\(\s*\{[^}]*completion_details/i,
+                `Client service ${relPath} must not perform raw .update({ completion_details })`,
+              );
+            }
+
+            // 4. Verify completeRepair RPC delegation
+            const repairServiceContent = fs.readFileSync(
+              path.join(rootDir, "src/lib/services/repair-requests.ts"),
+              "utf8",
+            );
+            assert.match(
+              repairServiceContent,
+              /supabase\.rpc\(\s*["']complete_repair["']/,
+              "completeRepair service must delegate to supabase.rpc('complete_repair')",
             );
           },
         );

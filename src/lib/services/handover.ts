@@ -261,7 +261,11 @@ export async function recordLoadTestSignoff(
   });
 
   if (error) {
-    throw new Error(`Failed to record load test: ${error.message}`);
+    const msg = error.message || "";
+    if (msg.includes("Load test results can only be recorded when repair is IN_PROGRESS")) {
+      throw new Error("Load test results can only be recorded when repair is IN_PROGRESS.");
+    }
+    throw new Error(`Failed to record load test: ${msg}`);
   }
 
   return data as unknown as { success: boolean; load_test_passed: boolean; repair_id: string };

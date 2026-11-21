@@ -600,13 +600,11 @@ export async function createQuote(input: CreateQuoteInput): Promise<QuoteDetail>
     throw new Error("Unauthorized: You are not assigned to this repair request.");
   }
 
-  const quotableStatuses: RepairStatus[] = [
-    "ACCEPTED",
-    "REQUESTED",
-    "QUOTE_REVISED",
-    "WAITING_FOR_PARTS",
-  ];
+  const quotableStatuses: RepairStatus[] = ["ACCEPTED", "QUOTE_REVISED", "WAITING_FOR_PARTS"];
   if (!quotableStatuses.includes(repair.status)) {
+    if (repair.status === "REQUESTED") {
+      throw new Error("Cannot create quote: Job must be accepted before formulating a quote.");
+    }
     throw new Error(`Cannot create quote: Repair ticket is in '${repair.status}' status.`);
   }
 
@@ -738,7 +736,15 @@ export async function createQuote(input: CreateQuoteInput): Promise<QuoteDetail>
     .single();
 
   if (quoteInsertError || !quote) {
-    throw new Error(`Failed to create quote: ${quoteInsertError?.message}`);
+    const msg = quoteInsertError?.message || "";
+    if (
+      msg.includes("Technicians can create quotes") ||
+      msg.includes("technicians_create_quotes_v1") ||
+      msg.includes("row-level security policy")
+    ) {
+      throw new Error("Cannot create quote: Job must be accepted before formulating a quote.");
+    }
+    throw new Error(`Failed to create quote: ${msg}`);
   }
 
   // 3. Batch insert quote items (if any items were quoted)

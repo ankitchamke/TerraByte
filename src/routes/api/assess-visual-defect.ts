@@ -202,7 +202,10 @@ export async function handleVisualDefectRequest(request: Request): Promise<Respo
 
     if (errCode === "COOLDOWN_ACTIVE") {
       httpStatus = 429;
-    } else if (errCode === "ALREADY_PROCESSING") {
+    } else if (
+      errCode === "ALREADY_PROCESSING" ||
+      errCode === "CANNOT_CLAIM_DIAGNOSTIC_UNACCEPTED_REQUEST"
+    ) {
       httpStatus = 409;
     } else if (
       errCode === "FORBIDDEN_REQUEST_ACCESS" ||
@@ -215,11 +218,17 @@ export async function handleVisualDefectRequest(request: Request): Promise<Respo
       httpStatus = 422;
     }
 
+    const errorDetails =
+      errCode === "CANNOT_CLAIM_DIAGNOSTIC_UNACCEPTED_REQUEST"
+        ? claimResult?.details ||
+          "Technician must accept repair request before triggering diagnostic scans."
+        : claimResult?.details;
+
     return new Response(
       JSON.stringify({
         success: false,
         error: errCode,
-        details: claimResult?.details,
+        details: errorDetails,
         retryAfterSeconds: claimResult?.retry_after_seconds,
       }),
       {

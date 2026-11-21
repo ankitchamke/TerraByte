@@ -805,15 +805,25 @@ function Job() {
 
       {/* Visual Defect Diagnostics (Gemini Multimodal AI & Interactive Defect Canvas) */}
       {(Boolean((r.assessment as any)?.visualDiagnostics) || breakdownPhotos.length > 0) && (
-        <VisualDefectDiagnosticViewer
-          repairId={r.id}
-          visualDiagnostics={(r.assessment as any)?.visualDiagnostics}
-          photos={breakdownPhotos}
-          equipment={e ? { make: e.make, model: e.model, year: e.year } : undefined}
-          userRole="technician"
-          isAssignedTechnician={r.technician_id === profile?.id}
-          onRefresh={loadData}
-        />
+        <div className="space-y-2">
+          {r.status === "REQUESTED" && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs font-medium text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>Accept this job to run AI diagnostic scans.</span>
+            </div>
+          )}
+          <VisualDefectDiagnosticViewer
+            repairId={r.id}
+            visualDiagnostics={(r.assessment as any)?.visualDiagnostics}
+            photos={breakdownPhotos}
+            equipment={e ? { make: e.make, model: e.model, year: e.year } : undefined}
+            userRole="technician"
+            isAssignedTechnician={r.technician_id === profile?.id}
+            canRescan={r.status !== "REQUESTED"}
+            disabledRescanReason="Accept this job to run AI diagnostic scans."
+            onRefresh={loadData}
+          />
+        </div>
       )}
 
       {/* Read-only quotation context when on hold */}

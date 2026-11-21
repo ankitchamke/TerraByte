@@ -47,6 +47,9 @@ export interface VisualDefectDiagnosticViewerProps {
   isAssignedTechnician?: boolean | undefined;
   onRefresh?: (() => Promise<void> | void) | undefined;
   className?: string | undefined;
+  canRescan?: boolean | undefined;
+  disabledRescanReason?: string | undefined;
+  readOnly?: boolean | undefined;
 }
 
 function getConfidenceBadge(confidence?: ConfidenceLevel) {
@@ -112,6 +115,9 @@ export function VisualDefectDiagnosticViewer({
   isAssignedTechnician = false,
   onRefresh,
   className,
+  canRescan = true,
+  disabledRescanReason,
+  readOnly = false,
 }: VisualDefectDiagnosticViewerProps) {
   const [selectedAnomalyIndex, setSelectedAnomalyIndex] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -123,7 +129,8 @@ export function VisualDefectDiagnosticViewer({
   const hasConsent = consent?.optInGranted === true;
 
   const canForceRescan =
-    userRole === "admin" || (userRole === "technician" && isAssignedTechnician);
+    !readOnly &&
+    (userRole === "admin" || (userRole === "technician" && isAssignedTechnician && canRescan));
 
   const handleTriggerAnalysis = async (force: boolean = false) => {
     if (isSubmitting) return;
@@ -271,19 +278,25 @@ export function VisualDefectDiagnosticViewer({
           </div>
 
           <div className="flex items-center gap-2 pt-1">
-            <button
-              type="button"
-              disabled={isSubmitting}
-              onClick={() => handleTriggerAnalysis(canForceRescan)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-destructive px-3.5 py-1.5 text-xs font-semibold text-destructive-foreground hover:opacity-90 disabled:opacity-50"
-            >
-              {isSubmitting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
-              )}
-              {canForceRescan ? "Staff Force Rescan" : "Retry Analysis"}
-            </button>
+            {canRescan && !readOnly ? (
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => handleTriggerAnalysis(canForceRescan)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-destructive px-3.5 py-1.5 text-xs font-semibold text-destructive-foreground hover:opacity-90 disabled:opacity-50"
+              >
+                {isSubmitting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                {canForceRescan ? "Staff Force Rescan" : "Retry Analysis"}
+              </button>
+            ) : (
+              disabledRescanReason && (
+                <p className="text-xs text-muted-foreground italic">{disabledRescanReason}</p>
+              )
+            )}
           </div>
         </div>
       )}
@@ -349,21 +362,26 @@ export function VisualDefectDiagnosticViewer({
                   {isSubmitting ? "Running AI Analysis…" : "Authorize AI Analysis"}
                 </button>
               )}
-              {hasConsent && (
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => handleTriggerAnalysis(false)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
-                >
-                  {isSubmitting ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
-                  )}
-                  Run Visual Analysis
-                </button>
-              )}
+              {hasConsent &&
+                (canRescan && !readOnly ? (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => handleTriggerAnalysis(false)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                  >
+                    {isSubmitting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    Run Visual Analysis
+                  </button>
+                ) : (
+                  disabledRescanReason && (
+                    <p className="text-xs text-muted-foreground italic">{disabledRescanReason}</p>
+                  )
+                ))}
             </div>
           )}
         </div>

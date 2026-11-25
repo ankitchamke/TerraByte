@@ -16,6 +16,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { btn, Card, ContextualBack, input, Label, StatusPill } from "@/components/tb";
+import { PreventivePackagesCard } from "@/components/preventive-packages-card";
 import {
   getEquipmentById,
   getEquipmentHourCorrections,
@@ -564,6 +565,14 @@ function EquipmentDetail() {
             : t("phase15.equipmentProfile.saveProfile")}
         </button>
       </Card>
+
+      {/* M3 Curated Preventive Service Packages */}
+      <PreventivePackagesCard
+        equipment={e}
+        alerts={alerts}
+        hasActiveRepair={Boolean(activeRepair)}
+        onBooked={loadData}
+      />
 
       {/* M2 Preventive Maintenance Alerts Card */}
       <Card className="space-y-3 border-amber-500/30">

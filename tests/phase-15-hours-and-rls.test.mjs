@@ -1597,6 +1597,7 @@ test(
           "external_maintenance_logs",
           "preventive_alert_states",
         ];
+        const m3New1Table = ["preventive_service_packages"];
         const excluded19Tables = [
           "facility_bay_reservations",
           "facility_memberships",
@@ -1688,7 +1689,7 @@ test(
            ORDER BY c.relname;`,
         );
         const tableByName = new Map(tableRes.rows.map((row) => [row.table_name, row]));
-        assert.equal(tableByName.size, 29, "Expected exact 29 RLS-protected public tables");
+        assert.equal(tableByName.size, 30, "Expected exact 30 RLS-protected public tables");
         for (const row of tableRes.rows) {
           assert.equal(row.relrowsecurity, true, `public.${row.table_name} must enable RLS`);
           assert.ok(
@@ -1697,9 +1698,9 @@ test(
           );
         }
 
-        for (const name of [...aligned4Tables, ...m1New2Tables, ...m2New4Tables]) {
+        for (const name of [...aligned4Tables, ...m1New2Tables, ...m2New4Tables, ...m3New1Table]) {
           const row = tableByName.get(name);
-          assert.ok(row, `Missing expected aligned/M1/M2 table public.${name}`);
+          assert.ok(row, `Missing expected aligned/M1/M2/M3 table public.${name}`);
           assert.equal(row.table_owner, "postgres", `public.${name} must be owned by postgres`);
           assert.equal(row.relrowsecurity, true, `public.${name} must enable RLS`);
           assert.equal(row.relforcerowsecurity, false, `public.${name} must keep FORCE RLS false`);
@@ -1712,8 +1713,8 @@ test(
           }
         }
 
-        // Exact M1 hour + M2 table ACL masks (authenticated SELECT only; zero service_role/anon/PUBLIC)
-        for (const name of [...m1New2Tables, ...m2New4Tables]) {
+        // Exact M1 hour + M2 + M3 table ACL masks (authenticated SELECT only; zero service_role/anon/PUBLIC)
+        for (const name of [...m1New2Tables, ...m2New4Tables, ...m3New1Table]) {
           const row = tableByName.get(name);
           const acls = row.non_owner_acls;
           assert.deepEqual(
@@ -2236,6 +2237,97 @@ test(
           assert.equal(trg.fn_owner, "postgres", `M2 trigger ${trg.tgname} owner must be postgres`);
         }
 
+        const m3Routines10Spec = [
+          { name: "fn_validate_preventive_package", secdef: true, auth: false, sr: false },
+          {
+            name: "guard_repair_request_preventive_columns",
+            secdef: false,
+            auth: false,
+            sr: false,
+          },
+          { name: "fn_unlink_cancelled_preventive_alert", secdef: true, auth: false, sr: false },
+          { name: "book_preventive_service_package", secdef: true, auth: true, sr: true },
+          { name: "release_cancelled_workshop_equipment", secdef: true, auth: true, sr: true },
+          { name: "submit_workshop_dropoff_repair", secdef: true, auth: true, sr: true },
+          { name: "cancel_repair_request", secdef: true, auth: true, sr: false },
+          { name: "approve_repair_cancellation", secdef: true, auth: true, sr: false },
+          { name: "reset_demo_data", secdef: true, auth: true, sr: true },
+          { name: "delete_user_account", secdef: true, auth: true, sr: true },
+        ];
+        const procResM3 = await master.query(
+          `SELECT
+             p.proname,
+             r.rolname AS fn_owner,
+             p.prosecdef,
+             p.proconfig,
+             pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_exec,
+             pg_catalog.has_function_privilege('public', p.oid, 'EXECUTE') AS public_exec,
+             pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_exec,
+             pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE') AS sr_exec,
+             COALESCE(
+               (SELECT pg_catalog.jsonb_agg(DISTINCT g.rolname)
+                FROM pg_catalog.aclexplode(COALESCE(p.proacl, ARRAY[]::aclitem[])) a
+                JOIN pg_catalog.pg_roles g ON g.oid = a.grantor
+                WHERE a.grantee <> p.proowner),
+               '[]'::jsonb
+             ) AS acl_grantors
+           FROM pg_catalog.pg_proc p
+           JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+           JOIN pg_catalog.pg_roles r ON r.oid = p.proowner
+           WHERE n.nspname = 'public'
+             AND p.proname = ANY($1::text[])
+           ORDER BY p.proname;`,
+          [m3Routines10Spec.map((s) => s.name)],
+        );
+        assert.equal(
+          procResM3.rows.length,
+          10,
+          "All 10 M3 (#52) routines must exist in public schema",
+        );
+        for (const spec of m3Routines10Spec) {
+          const fn = procResM3.rows.find((row) => row.proname === spec.name);
+          assert.ok(fn, `Missing M3 routine ${spec.name}`);
+          assert.equal(fn.fn_owner, "postgres", `${spec.name} must be owned by postgres`);
+          assert.ok(
+            Array.isArray(fn.proconfig) &&
+              fn.proconfig.some((e) => e === 'search_path=""' || e === "search_path="),
+            `${spec.name} must pin SET search_path = ''`,
+          );
+          assert.equal(fn.prosecdef, spec.secdef, `${spec.name} prosecdef mismatch`);
+          assert.equal(fn.anon_exec, false, `anon must lack EXECUTE on ${spec.name}`);
+          assert.equal(fn.public_exec, false, `PUBLIC must lack EXECUTE on ${spec.name}`);
+          if (spec.auth) {
+            assert.equal(fn.auth_exec, true, `authenticated must have EXECUTE on ${spec.name}`);
+          }
+          if (spec.sr) {
+            assert.equal(fn.sr_exec, true, `service_role must have EXECUTE on ${spec.name}`);
+          }
+          for (const g of fn.acl_grantors) {
+            assert.equal(g, "postgres", `${spec.name} non-owner ACL grantor must be postgres`);
+          }
+        }
+
+        const trgResM3 = await master.query(
+          `SELECT t.tgname, t.tgenabled, r.rolname AS fn_owner
+           FROM pg_catalog.pg_trigger t
+           JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+           JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+           JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
+           JOIN pg_catalog.pg_roles r ON r.oid = p.proowner
+           WHERE NOT t.tgisinternal
+             AND n.nspname = 'public'
+             AND (
+               (c.relname = 'preventive_service_packages' AND t.tgname = 'trg_validate_preventive_package')
+               OR (c.relname = 'repair_requests' AND t.tgname = 'trg_guard_repair_request_preventive_columns')
+               OR (c.relname = 'repair_requests' AND t.tgname = 'trg_unlink_cancelled_preventive_alert')
+             );`,
+        );
+        assert.equal(trgResM3.rows.length, 3, "All 3 M3 triggers must exist on public tables");
+        for (const trg of trgResM3.rows) {
+          assert.equal(trg.tgenabled, "O", `M3 trigger ${trg.tgname} must stay enabled ('O')`);
+          assert.equal(trg.fn_owner, "postgres", `M3 trigger ${trg.tgname} owner must be postgres`);
+        }
+
         const trgRes = await master.query(
           `SELECT n.nspname, c.relname, t.tgname, t.tgenabled, p.proname, r.rolname AS fn_owner
            FROM pg_catalog.pg_trigger t
@@ -2312,6 +2404,38 @@ test(
           true,
           "postgres must retain column UPDATE on completion_details",
         );
+
+        // M3 repair_requests column DAC parity: preventive columns revoked from authenticated/anon
+        for (const col of ["request_type", "preventive_package_id", "preventive_alert_id"]) {
+          const m3ColDacRes = await master.query(
+            `SELECT
+               pg_catalog.has_column_privilege('authenticated', 'public.repair_requests', $1, 'UPDATE') AS auth_upd,
+               pg_catalog.has_column_privilege('anon', 'public.repair_requests', $1, 'UPDATE') AS anon_upd,
+               pg_catalog.has_column_privilege('service_role', 'public.repair_requests', $1, 'UPDATE') AS sr_upd,
+               pg_catalog.has_column_privilege('postgres', 'public.repair_requests', $1, 'UPDATE') AS pg_upd;`,
+            [col],
+          );
+          assert.equal(
+            m3ColDacRes.rows[0].auth_upd,
+            false,
+            `authenticated must lack column UPDATE on repair_requests.${col}`,
+          );
+          assert.equal(
+            m3ColDacRes.rows[0].anon_upd,
+            false,
+            `anon must lack column UPDATE on repair_requests.${col}`,
+          );
+          assert.equal(
+            m3ColDacRes.rows[0].sr_upd,
+            true,
+            `service_role must retain column UPDATE on repair_requests.${col}`,
+          );
+          assert.equal(
+            m3ColDacRes.rows[0].pg_upd,
+            true,
+            `postgres must retain column UPDATE on repair_requests.${col}`,
+          );
+        }
 
         // M1-HIGH-02 quotes single INSERT policy excluding 'REQUESTED'
         const quotePolRes = await master.query(

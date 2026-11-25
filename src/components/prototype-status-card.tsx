@@ -83,7 +83,7 @@ export function PrototypeStatusCard() {
           <ul className="mt-1 space-y-1 pl-4 list-disc marker:text-primary/70">
             <li>Doorstep &amp; mobile repair</li>
             <li>Spare-parts availability</li>
-            <li>Preventive maintenance packages</li>
+            <li>{"Verified preventive rule & package catalog + offline sync (in progress)"}</li>
             <li>Emergency response</li>
             <li>Technician certification</li>
             <li>FPO/cooperative service centres</li>

@@ -710,6 +710,9 @@ export type Database = {
           drop_off_receipt_number: string | null;
           dropped_off_at: string | null;
           dropped_off_by: string | null;
+          request_type: "BREAKDOWN" | "PREVENTIVE";
+          preventive_package_id: string | null;
+          preventive_alert_id: string | null;
         };
         Insert: {
           assessment?: Json;
@@ -760,6 +763,9 @@ export type Database = {
           drop_off_receipt_number?: string | null;
           dropped_off_at?: string | null;
           dropped_off_by?: string | null;
+          request_type?: "BREAKDOWN" | "PREVENTIVE";
+          preventive_package_id?: string | null;
+          preventive_alert_id?: string | null;
         };
         Update: {
           assessment?: Json;
@@ -810,6 +816,9 @@ export type Database = {
           drop_off_receipt_number?: string | null;
           dropped_off_at?: string | null;
           dropped_off_by?: string | null;
+          request_type?: "BREAKDOWN" | "PREVENTIVE";
+          preventive_package_id?: string | null;
+          preventive_alert_id?: string | null;
         };
         Relationships: [
           {
@@ -824,6 +833,20 @@ export type Database = {
             columns: ["farmer_id"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "repair_requests_preventive_alert_id_fkey";
+            columns: ["preventive_alert_id"];
+            isOneToOne: false;
+            referencedRelation: "preventive_alert_states";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "repair_requests_preventive_package_id_fkey";
+            columns: ["preventive_package_id"];
+            isOneToOne: false;
+            referencedRelation: "preventive_service_packages";
             referencedColumns: ["id"];
           },
           {
@@ -1920,6 +1943,74 @@ export type Database = {
         };
         Relationships: [];
       };
+      preventive_service_packages: {
+        Row: {
+          checklist_template: Json;
+          covered_rule_ids: string[];
+          created_at: string;
+          description_en: string;
+          estimated_turnaround_label: string;
+          i18n_key: string;
+          id: string;
+          is_active: boolean;
+          maintenance_profile: string;
+          package_code: string;
+          requires_quote: boolean;
+          rule_id: string | null;
+          scope_items: Json;
+          season_tag: string | null;
+          sort_order: number;
+          title_en: string;
+          updated_at: string;
+        };
+        Insert: {
+          checklist_template?: Json;
+          covered_rule_ids: string[];
+          created_at?: string;
+          description_en?: string;
+          estimated_turnaround_label: string;
+          i18n_key: string;
+          id?: string;
+          is_active?: boolean;
+          maintenance_profile: string;
+          package_code: string;
+          requires_quote?: boolean;
+          rule_id?: string | null;
+          scope_items?: Json;
+          season_tag?: string | null;
+          sort_order?: number;
+          title_en: string;
+          updated_at?: string;
+        };
+        Update: {
+          checklist_template?: Json;
+          covered_rule_ids?: string[];
+          created_at?: string;
+          description_en?: string;
+          estimated_turnaround_label?: string;
+          i18n_key?: string;
+          id?: string;
+          is_active?: boolean;
+          maintenance_profile?: string;
+          package_code?: string;
+          requires_quote?: boolean;
+          rule_id?: string | null;
+          scope_items?: Json;
+          season_tag?: string | null;
+          sort_order?: number;
+          title_en?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "preventive_service_packages_rule_id_fkey";
+            columns: ["rule_id"];
+            isOneToOne: false;
+            referencedRelation: "preventive_maintenance_rules";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       vidarbha_crop_advisories: {
         Row: {
           advisory_code: string;
@@ -2511,6 +2602,17 @@ export type Database = {
           p_reference_date?: string;
         };
         Returns: Database["public"]["Tables"]["vidarbha_crop_advisories"]["Row"][];
+      };
+      book_preventive_service_package: {
+        Args: {
+          p_equipment_id: string;
+          p_package_id: string;
+          p_delivery_mode: "DOORSTEP" | "WORKSHOP_DROPOFF";
+          p_facility_id?: string | null;
+          p_notes?: string | null;
+          p_preventive_alert_id?: string | null;
+        };
+        Returns: Json;
       };
     };
     Enums: {

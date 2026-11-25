@@ -103,7 +103,151 @@ function mapPreventiveRpcError(rawMessage: string): Error {
       "UNAUTHORIZED: Only the owning farmer or authorized staff may perform this action.",
     );
   }
+  if (rawMessage.includes("IMMOBILE_EQUIPMENT_DOORSTEP_ONLY")) {
+    return new Error(
+      "IMMOBILE_EQUIPMENT_DOORSTEP_ONLY: Equipment marked immobile requires Doorstep Service.",
+    );
+  }
+  if (rawMessage.includes("EQUIPMENT_IN_REPAIR")) {
+    return new Error(
+      "EQUIPMENT_IN_REPAIR: This machine already has an active repair or preventive booking.",
+    );
+  }
+  if (rawMessage.includes("PACKAGE_INACTIVE")) {
+    return new Error("PACKAGE_INACTIVE: This preventive service package is no longer active.");
+  }
+  if (rawMessage.includes("PACKAGE_UNVERIFIED")) {
+    return new Error(
+      "PACKAGE_UNVERIFIED: One or more maintenance rules in this package are not verified.",
+    );
+  }
+  if (rawMessage.includes("PROFILE_MISMATCH")) {
+    return new Error(
+      "PROFILE_MISMATCH: Selected package does not match the machine maintenance profile.",
+    );
+  }
+  if (rawMessage.includes("FACILITY_UNAVAILABLE")) {
+    return new Error(
+      "FACILITY_UNAVAILABLE: Selected workshop is inactive or not approved for drop-offs.",
+    );
+  }
+  if (rawMessage.includes("BAY_RESERVATION_FAILED") || rawMessage.includes("CAPACITY_EXHAUSTED")) {
+    return new Error(
+      "CAPACITY_EXHAUSTED: Workshop drop-off bay capacity is currently full. Choose another workshop or Doorstep Service.",
+    );
+  }
+  if (rawMessage.includes("INVALID_ALERT_LINK")) {
+    return new Error(
+      "INVALID_ALERT_LINK: The selected alert is closed or not covered by this package.",
+    );
+  }
+  if (rawMessage.includes("NOT_FOUND")) {
+    return new Error("NOT_FOUND: Requested equipment, package, or workshop could not be found.");
+  }
   return new Error(rawMessage);
+}
+
+export type PreventiveServicePackageRow =
+  Database["public"]["Tables"]["preventive_service_packages"]["Row"];
+
+export interface PreventivePackageScopeItem {
+  label: string;
+  detail?: string | undefined;
+}
+
+export interface BookPreventivePackageInput {
+  equipmentId: string;
+  packageId: string;
+  deliveryMode: "DOORSTEP" | "WORKSHOP_DROPOFF";
+  facilityId?: string | null | undefined;
+  notes?: string | null | undefined;
+  preventiveAlertId?: string | null | undefined;
+}
+
+export interface BookPreventivePackageResult {
+  success: boolean;
+  repair_id: string;
+  job_number: string;
+  request_type: "PREVENTIVE";
+  preventive_package_id: string;
+  preventive_alert_id: string | null;
+  delivery_mode: "DOORSTEP" | "WORKSHOP_DROPOFF";
+  linked_alerts: number;
+  reservation: Record<string, unknown> | null;
+}
+
+/**
+ * Normalizes JSONB scope_items or checklist_template entries (strings or structured objects)
+ * into a uniform display list for cards and booking confirmation views.
+ */
+export function parsePreventivePackageItems(raw: unknown): PreventivePackageScopeItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: PreventivePackageScopeItem[] = [];
+  for (const entry of raw) {
+    if (typeof entry === "string" && entry.trim().length > 0) {
+      items.push({ label: entry.trim() });
+    } else if (entry && typeof entry === "object") {
+      const rec = entry as Record<string, unknown>;
+      const titleRaw = rec["title"] ?? rec["label"] ?? rec["name"] ?? rec["item"];
+      const detailRaw = rec["detail"] ?? rec["description"];
+      const title = typeof titleRaw === "string" ? titleRaw.trim() : "";
+      const detail = typeof detailRaw === "string" ? detailRaw.trim() : "";
+      if (title) {
+        items.push(detail ? { label: title, detail } : { label: title });
+      }
+    }
+  }
+  return items;
+}
+
+/**
+ * Fetches active curated preventive service packages matching the machine's resolved profile.
+ * Returns an empty array cleanly when no verified packages are activated yet (M2-D1 parity).
+ */
+export async function fetchActivePreventivePackages(
+  maintenanceProfile?: string,
+): Promise<PreventiveServicePackageRow[]> {
+  let query = supabase
+    .from("preventive_service_packages")
+    .select("*")
+    .eq("is_active", true)
+    .order("sort_order", { ascending: true })
+    .order("package_code", { ascending: true });
+
+  if (maintenanceProfile) {
+    query = query.eq("maintenance_profile", maintenanceProfile);
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw mapPreventiveRpcError(error.message);
+  }
+  return (data ?? []) as PreventiveServicePackageRow[];
+}
+
+/**
+ * Books a curated preventive service package via server-authoritative RPC (#52).
+ * Enforces D6 inspect-before-quote, server-derived immobility lock, and optional 24h workshop bay hold.
+ */
+export async function bookPreventiveServicePackage(
+  input: BookPreventivePackageInput,
+): Promise<BookPreventivePackageResult> {
+  const { data, error } = await supabase.rpc("book_preventive_service_package", {
+    p_equipment_id: input.equipmentId,
+    p_package_id: input.packageId,
+    p_delivery_mode: input.deliveryMode,
+    p_facility_id: input.deliveryMode === "WORKSHOP_DROPOFF" ? (input.facilityId ?? null) : null,
+    p_notes: input.notes?.trim() ? input.notes.trim() : null,
+    p_preventive_alert_id: input.preventiveAlertId ?? null,
+  });
+
+  if (error) {
+    throw mapPreventiveRpcError(error.message);
+  }
+  if (!data || typeof data !== "object") {
+    throw new Error("Unexpected empty response from preventive package booking.");
+  }
+  return data as unknown as BookPreventivePackageResult;
 }
 
 /**

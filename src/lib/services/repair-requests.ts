@@ -52,6 +52,7 @@ export type RepairTimelineWithActor = RepairTimelineRow & {
 
 export interface RepairRequestDetail extends RepairRequestWithEquipment {
   repair_timeline: RepairTimelineWithActor[];
+  preventive_package?: Database["public"]["Tables"]["preventive_service_packages"]["Row"] | null;
 }
 
 export const CANCELLATION_REASONS = [
@@ -325,7 +326,7 @@ export async function getRepairRequestById(id: string): Promise<RepairRequestDet
   const query = supabase
     .from("repair_requests")
     .select(
-      "*, equipment(*), repair_timeline(*, created_by:created_by_id(id, full_name, role)), technician:technician_id(id, full_name, phone, village), farmer:farmer_id(id, full_name, phone, village)",
+      "*, equipment(*), preventive_package:preventive_package_id(*), repair_timeline(*, created_by:created_by_id(id, full_name, role)), technician:technician_id(id, full_name, phone, village), farmer:farmer_id(id, full_name, phone, village)",
     )
     .order("created_at", { referencedTable: "repair_timeline", ascending: true });
 

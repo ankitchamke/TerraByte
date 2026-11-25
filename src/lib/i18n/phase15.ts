@@ -182,6 +182,46 @@ export const PHASE15_DICTIONARIES: Record<
           HISTORICAL_CONFLICT_RETAINED: string;
         };
       };
+      preventivePackages: {
+        sectionTitle: string;
+        sectionSubtitle: string;
+        dormantNotice: string;
+        inspectFirstDisclosure: string;
+        coveredRulesLabel: string;
+        checklistLabel: string;
+        turnaroundLabel: string;
+        bookButton: string;
+        inRepairDisabled: string;
+        dialogTitle: string;
+        deliveryModeLabel: string;
+        doorstepOption: string;
+        doorstepDesc: string;
+        workshopDropoffOption: string;
+        workshopDropoffDesc: string;
+        immobileLockedNotice: string;
+        facilityLabel: string;
+        facilityPlaceholder: string;
+        noFacilitiesNotice: string;
+        linkedAlertLabel: string;
+        linkedAlertAutoNone: string;
+        notesLabel: string;
+        notesPlaceholder: string;
+        confirmBookingButton: string;
+        bookingInProgress: string;
+        cancelButton: string;
+        bookingSuccess: string;
+        bookingSuccessDropoff: string;
+        repairDetailBadge: string;
+        repairDetailScopeTitle: string;
+        repairDetailPackageCode: string;
+        repairDetailAlertLinked: string;
+        seasonLabels: {
+          PRE_KHARIF: string;
+          MID_SEASON: string;
+          HARVEST_PRE_RABI: string;
+          ALL_SEASON: string;
+        };
+      };
     };
   }
 > = {
@@ -381,6 +421,52 @@ export const PHASE15_DICTIONARIES: Record<
           MATCHED_CURRENT_METER: "Matched Meter",
           HISTORICAL_RETAINED_BELOW_CURRENT: "Historical Entry",
           HISTORICAL_CONFLICT_RETAINED: "Historical Conflict Retained",
+        },
+      },
+      preventivePackages: {
+        sectionTitle: "Curated Preventive Service Packages",
+        sectionSubtitle: "Verified maintenance bundles aligned with your equipment profile.",
+        dormantNotice:
+          "No validated preventive service packages are active for this equipment profile yet.",
+        inspectFirstDisclosure:
+          "Quote provided after technician inspection — no guaranteed fixed prices.",
+        coveredRulesLabel: "Covered Rules",
+        checklistLabel: "Inspection & Service Checklist",
+        turnaroundLabel: "Est. Turnaround",
+        bookButton: "1-Click Book Service",
+        inRepairDisabled: "Active repair in progress",
+        dialogTitle: "Book Preventive Service Package",
+        deliveryModeLabel: "Service Delivery Mode",
+        doorstepOption: "Doorstep Service",
+        doorstepDesc: "A verified technician visits your machine location for preventive service.",
+        workshopDropoffOption: "Workshop Drop-Off (24h Bay Hold)",
+        workshopDropoffDesc:
+          "Bring your machine to an approved workshop with an automatic 24-hour bay hold.",
+        immobileLockedNotice:
+          "This machine is currently marked immobile, so only Doorstep Service is permitted.",
+        facilityLabel: "Approved Workshop Facility",
+        facilityPlaceholder: "Select a drop-off workshop…",
+        noFacilitiesNotice: "No drop-off approved workshops are currently available.",
+        linkedAlertLabel: "Open Alert Covered (optional)",
+        linkedAlertAutoNone: "General preventive package booking",
+        notesLabel: "Farmer Notes (optional)",
+        notesPlaceholder: "e.g. Available after 8 AM near borewell road…",
+        confirmBookingButton: "Confirm Preventive Booking",
+        bookingInProgress: "Booking…",
+        cancelButton: "Cancel",
+        bookingSuccess: "Preventive service booked! Job {{jobNumber}} created.",
+        bookingSuccessDropoff:
+          "Preventive workshop drop-off booked ({{jobNumber}}) with a 24-hour bay hold.",
+        repairDetailBadge: "Preventive Maintenance",
+        repairDetailScopeTitle: "Curated Preventive Package Scope",
+        repairDetailPackageCode: "Package Code",
+        repairDetailAlertLinked:
+          "Linked to your open preventive maintenance alert; resolves upon verified completion.",
+        seasonLabels: {
+          PRE_KHARIF: "Pre-Kharif",
+          MID_SEASON: "Mid-Season / Monsoon",
+          HARVEST_PRE_RABI: "Harvest & Pre-Rabi",
+          ALL_SEASON: "All-Season",
         },
       },
     },
@@ -583,6 +669,52 @@ export const PHASE15_DICTIONARIES: Record<
           HISTORICAL_CONFLICT_RETAINED: "मीटर अंतर सुरक्षित",
         },
       },
+      preventivePackages: {
+        sectionTitle: "चयनित निवारक सर्विस पैकेज",
+        sectionSubtitle: "आपकी मशीन प्रोफ़ाइल के अनुरूप सत्यापित रखरखाव पैकेज।",
+        dormantNotice:
+          "इस मशीन प्रोफ़ाइल के लिए अभी कोई सत्यापित निवारक सर्विस पैकेज सक्रिय नहीं है।",
+        inspectFirstDisclosure:
+          "तकनीशियन की जांच के बाद ही कोटेशन दिया जाएगा — कोई निश्चित मूल्य गारंटी नहीं।",
+        coveredRulesLabel: "शामिल नियम",
+        checklistLabel: "जांच और सर्विस सूची",
+        turnaroundLabel: "अनुमानित समय",
+        bookButton: "1-क्लिक में बुक करें",
+        inRepairDisabled: "सक्रिय मरम्मत जारी है",
+        dialogTitle: "निवारक सर्विस पैकेज बुक करें",
+        deliveryModeLabel: "सर्विस का तरीका",
+        doorstepOption: "खेत/घर पर सर्विस",
+        doorstepDesc: "सत्यापित तकनीशियन निवारक सर्विस के लिए आपके स्थान पर आएगा।",
+        workshopDropoffOption: "वर्कशॉप ड्रॉप-ऑफ (24 घंटे बे होल्ड)",
+        workshopDropoffDesc:
+          "मशीन को स्वीकृत वर्कशॉप पर ले जाएं; 24 घंटे का बे आरक्षण तुरंत मिलेगा।",
+        immobileLockedNotice:
+          "यह मशीन अभी अचल (इमोबाइल) चिह्नित है, इसलिए केवल खेत/घर पर सर्विस ही उपलब्ध है।",
+        facilityLabel: "स्वीकृत वर्कशॉप चुनें",
+        facilityPlaceholder: "ड्रॉप-ऑफ वर्कशॉप चुनें…",
+        noFacilitiesNotice: "अभी कोई स्वीकृत ड्रॉप-ऑफ वर्कशॉप उपलब्ध नहीं है।",
+        linkedAlertLabel: "संबंधित खुला अलर्ट (वैकल्पिक)",
+        linkedAlertAutoNone: "सामान्य निवारक पैकेज बुकिंग",
+        notesLabel: "किसान नोट (वैकल्पिक)",
+        notesPlaceholder: "जैसे सुबह 8 बजे के बाद बोरवेल रोड के पास उपलब्ध…",
+        confirmBookingButton: "निवारक बुकिंग की पुष्टि करें",
+        bookingInProgress: "बुक हो रहा है…",
+        cancelButton: "रद्द करें",
+        bookingSuccess: "निवारक सर्विस बुक हो गई! जॉब {{jobNumber}} बनाया गया।",
+        bookingSuccessDropoff:
+          "निवारक वर्कशॉप ड्रॉप-ऑफ ({{jobNumber}}) 24 घंटे बे होल्ड के साथ बुक हुआ।",
+        repairDetailBadge: "निवारक रखरखाव",
+        repairDetailScopeTitle: "चयनित निवारक पैकेज कार्य-विवरण",
+        repairDetailPackageCode: "पैकेज कोड",
+        repairDetailAlertLinked:
+          "यह बुकिंग आपके खुले रखरखाव अलर्ट से जुड़ी है; सत्यापित कार्य पूर्ण होने पर अलर्ट बंद होगा।",
+        seasonLabels: {
+          PRE_KHARIF: "खरीफ-पूर्व",
+          MID_SEASON: "मध्य-मौसम / मानसून",
+          HARVEST_PRE_RABI: "कटाई और रबी-पूर्व",
+          ALL_SEASON: "सभी मौसम",
+        },
+      },
     },
   },
   mr: {
@@ -780,6 +912,52 @@ export const PHASE15_DICTIONARIES: Record<
           MATCHED_CURRENT_METER: "मीटर जुळले",
           HISTORICAL_RETAINED_BELOW_CURRENT: "जुनी नोंद",
           HISTORICAL_CONFLICT_RETAINED: "मीटर विसंगती जतन",
+        },
+      },
+      preventivePackages: {
+        sectionTitle: "निवडक प्रतिबंधात्मक सेवा पॅकेजेस",
+        sectionSubtitle: "तुमच्या यंत्र प्रोफाइलनुसार प्रमाणित देखभाल पॅकेजेस.",
+        dormantNotice:
+          "या यंत्र प्रोफाइलसाठी सध्या कोणतेही प्रमाणित प्रतिबंधात्मक सेवा पॅकेज सक्रिय नाही.",
+        inspectFirstDisclosure:
+          "तंत्रज्ञाच्या तपासणीनंतरच दरपत्रक (कोट) दिले जाईल — निश्चित किंमतीची हमी नाही.",
+        coveredRulesLabel: "समाविष्ट नियम",
+        checklistLabel: "तपासणी व सेवा यादी",
+        turnaroundLabel: "अंदाजे कालावधी",
+        bookButton: "1-क्लिक बुकिंग करा",
+        inRepairDisabled: "सक्रिय दुरुस्ती सुरू आहे",
+        dialogTitle: "प्रतिबंधात्मक सेवा पॅकेज बुक करा",
+        deliveryModeLabel: "सेवेचा प्रकार",
+        doorstepOption: "शेतावर / घरपोच सेवा",
+        doorstepDesc: "प्रमाणित तंत्रज्ञ प्रतिबंधात्मक सेवेसाठी तुमच्या ठिकाणी येईल.",
+        workshopDropoffOption: "वर्कशॉप ड्रॉप-ऑफ (24 तास बे होल्ड)",
+        workshopDropoffDesc:
+          "यंत्र मान्यताप्राप्त वर्कशॉपवर आणा; 24 तासांचे बे आरक्षण आपोआप मिळेल.",
+        immobileLockedNotice:
+          "हे यंत्र सध्या अचल (इमोबाइल) नोंदवलेले आहे, त्यामुळे फक्त घरपोच सेवा उपलब्ध आहे.",
+        facilityLabel: "मान्यताप्राप्त वर्कशॉप निवडा",
+        facilityPlaceholder: "ड्रॉप-ऑफ वर्कशॉप निवडा…",
+        noFacilitiesNotice: "सध्या कोणतेही मान्यताप्राप्त ड्रॉप-ऑफ वर्कशॉप उपलब्ध नाही.",
+        linkedAlertLabel: "संबंधित खुला अलर्ट (पर्यायी)",
+        linkedAlertAutoNone: "सर्वसाधारण प्रतिबंधात्मक पॅकेज बुकिंग",
+        notesLabel: "शेतकरी नोंद (पर्यायी)",
+        notesPlaceholder: "उदा. सकाळी 8 नंतर बोअरवेल रोडजवळ उपलब्ध…",
+        confirmBookingButton: "प्रतिबंधात्मक बुकिंग निश्चित करा",
+        bookingInProgress: "बुक करत आहे…",
+        cancelButton: "रद्द करा",
+        bookingSuccess: "प्रतिबंधात्मक सेवा बुक झाली! जॉब {{jobNumber}} तयार झाला.",
+        bookingSuccessDropoff:
+          "प्रतिबंधात्मक वर्कशॉप ड्रॉप-ऑफ ({{jobNumber}}) 24 तास बे होल्डसह बुक झाले.",
+        repairDetailBadge: "प्रतिबंधात्मक देखभाल",
+        repairDetailScopeTitle: "निवडक प्रतिबंधात्मक पॅकेज तपशील",
+        repairDetailPackageCode: "पॅकेज कोड",
+        repairDetailAlertLinked:
+          "ही बुकिंग तुमच्या खुल्या देखभाल अलर्टशी जोडलेली आहे; काम पूर्ण झाल्यावर अलर्ट बंद होईल.",
+        seasonLabels: {
+          PRE_KHARIF: "खरीप-पूर्व",
+          MID_SEASON: "हंगाम मध्य / पावसाळा",
+          HARVEST_PRE_RABI: "कापणी व रब्बी-पूर्व",
+          ALL_SEASON: "सर्व हंगाम",
         },
       },
     },

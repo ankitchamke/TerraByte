@@ -88,6 +88,7 @@ import {
 import { meta } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/lib/i18n";
+import { parsePreventivePackageItems } from "@/lib/services/preventive-maintenance";
 import { useRepairTicketRealtime, isUuid } from "@/hooks/use-repair-realtime";
 
 interface RepairHubSearch {
@@ -709,13 +710,84 @@ function RepairHub() {
         <h1 className="text-3xl font-bold">
           {e?.make || "Equipment"} {e?.model || ""}
         </h1>
-        <div className="mt-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <StatusPill
             r={{ status: r.status, testing: r.is_testing, technicianId: r.technician_id }}
             audience="farmer"
           />
+          {r.request_type === "PREVENTIVE" && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {t("phase15.preventivePackages.repairDetailBadge")}
+            </span>
+          )}
         </div>
       </div>
+
+      {r.request_type === "PREVENTIVE" && (
+        <Card className="space-y-3 border-emerald-500/30 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-foreground">
+                {t("phase15.preventivePackages.repairDetailScopeTitle")}
+              </h2>
+              <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                {r.preventive_package?.title_en || r.symptoms?.[0] || "Preventive Package"}
+              </p>
+            </div>
+            {r.preventive_package?.package_code && (
+              <Badge variant="outline" className="font-mono text-xs">
+                {t("phase15.preventivePackages.repairDetailPackageCode")}:{" "}
+                {r.preventive_package.package_code}
+              </Badge>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs text-primary">
+            <ShieldCheck className="h-4 w-4 shrink-0" />
+            <span>{t("phase15.preventivePackages.inspectFirstDisclosure")}</span>
+          </div>
+
+          {r.preventive_package && (
+            <>
+              <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                <span>
+                  <b>{t("phase15.preventivePackages.turnaroundLabel")}:</b>{" "}
+                  {r.preventive_package.estimated_turnaround_label}
+                </span>
+                <span>
+                  <b>{t("phase15.preventivePackages.coveredRulesLabel")}:</b>{" "}
+                  {r.preventive_package.covered_rule_ids.length}
+                </span>
+              </div>
+
+              {parsePreventivePackageItems(r.preventive_package.scope_items).length > 0 && (
+                <ul className="space-y-1 text-xs text-foreground">
+                  {parsePreventivePackageItems(r.preventive_package.scope_items).map(
+                    (item, idx) => (
+                      <li key={idx} className="flex items-start gap-1.5">
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        <span>
+                          {item.label}
+                          {item.detail ? (
+                            <span className="text-muted-foreground"> — {item.detail}</span>
+                          ) : null}
+                        </span>
+                      </li>
+                    ),
+                  )}
+                </ul>
+              )}
+            </>
+          )}
+
+          {r.preventive_alert_id && (
+            <p className="text-xs text-muted-foreground">
+              {t("phase15.preventivePackages.repairDetailAlertLinked")}
+            </p>
+          )}
+        </Card>
+      )}
 
       {r.status === "CANCELLATION_REQUESTED" && (
         <section className="overflow-hidden rounded-2xl border-2 border-warning bg-card">

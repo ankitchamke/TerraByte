@@ -1119,6 +1119,10 @@ export async function declineRepairRequest(
     throw new Error("Unauthorized: You are not the assigned technician for this repair job.");
   }
 
+  if (!repair.technician_id) {
+    throw new Error("Cannot decline an unassigned repair job.");
+  }
+
   if (repair.status !== "REQUESTED") {
     throw new Error(
       `Cannot decline job: Repair ticket is in '${repair.status}' status (must be REQUESTED).`,
@@ -1132,6 +1136,9 @@ export async function declineRepairRequest(
   });
 
   if (declineError) {
+    if (declineError.message?.includes("CANNOT_DECLINE_UNASSIGNED")) {
+      throw new Error("Cannot decline an unassigned repair job.");
+    }
     throw new Error(`Failed to decline repair request: ${declineError.message}`);
   }
 

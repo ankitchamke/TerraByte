@@ -2033,6 +2033,62 @@ test(
           assert.equal(fn.public_exec, false, `PUBLIC must lack EXECUTE on ${fn.proname}`);
         }
 
+        // 3 M1-MED-01/02/03 routines (#50) owned by postgres with search_path='', SECURITY DEFINER,
+        // and EXECUTE granted to BOTH authenticated AND service_role (anon/PUBLIC revoked).
+        const m1MedRoutines3 = ["decline_repair_request", "reset_demo_data", "delete_user_account"];
+        const procResMed = await master.query(
+          `SELECT
+             p.proname,
+             r.rolname AS fn_owner,
+             p.proconfig,
+             p.prosecdef,
+             (p.prorettype = 'pg_catalog.trigger'::regtype) AS is_trigger,
+             pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_exec,
+             pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_exec,
+             pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE') AS sr_exec,
+             EXISTS (
+               SELECT 1 FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
+               WHERE a.grantee = 0
+             ) AS public_exec,
+             COALESCE(
+               (
+                 SELECT pg_catalog.jsonb_agg(DISTINCT COALESCE(rg.rolname::text, a.grantor::text))
+                 FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
+                 LEFT JOIN pg_catalog.pg_roles rg ON rg.oid = a.grantor
+                 WHERE a.grantee <> p.proowner
+               ),
+               '[]'::jsonb
+             ) AS acl_grantors
+           FROM pg_catalog.pg_proc p
+           JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+           JOIN pg_roles r ON r.oid = p.proowner
+           WHERE n.nspname = 'public'
+             AND p.proname = ANY($1::text[])
+           ORDER BY p.proname;`,
+          [m1MedRoutines3],
+        );
+        assert.equal(
+          procResMed.rows.length,
+          3,
+          "All 3 M1-MED routines (#50) must exist in public schema",
+        );
+        for (const fn of procResMed.rows) {
+          assert.equal(fn.fn_owner, "postgres", `${fn.proname} must be owned by postgres`);
+          assert.ok(
+            Array.isArray(fn.proconfig) &&
+              fn.proconfig.some((e) => e === 'search_path=""' || e === "search_path="),
+            `${fn.proname} must pin SET search_path = ''`,
+          );
+          assert.equal(fn.prosecdef, true, `${fn.proname} must be SECURITY DEFINER`);
+          assert.equal(fn.anon_exec, false, `anon must lack EXECUTE on ${fn.proname}`);
+          assert.equal(fn.public_exec, false, `PUBLIC must lack EXECUTE on ${fn.proname}`);
+          assert.equal(fn.auth_exec, true, `authenticated must have EXECUTE on ${fn.proname}`);
+          assert.equal(fn.sr_exec, true, `service_role must have EXECUTE on ${fn.proname}`);
+          for (const g of fn.acl_grantors) {
+            assert.equal(g, "postgres", `${fn.proname} non-owner ACL grantor must be postgres`);
+          }
+        }
+
         const trgRes = await master.query(
           `SELECT n.nspname, c.relname, t.tgname, t.tgenabled, p.proname, r.rolname AS fn_owner
            FROM pg_catalog.pg_trigger t
@@ -5143,6 +5199,567 @@ test(
               repairServiceContent,
               /supabase\.rpc\(\s*["']complete_repair["']/,
               "completeRepair service must delegate to supabase.rpc('complete_repair')",
+            );
+          },
+        );
+      },
+    );
+
+    // -------------------------------------------------------------------------
+    // TEST-15-01I: M1-MED-01/02/03 Server Lifecycle Decline Attribution, Notification Scoping, Seed Parity & Audit Nullification
+    // -------------------------------------------------------------------------
+    await t.test(
+      "TEST-15-01I: M1-MED-01/02/03 Server Lifecycle Decline Attribution, Notification Scoping, Seed Parity & Audit Nullification",
+      async (subT) => {
+        const farmerI = await seedPersona({
+          email: "farmer.i01@test.demo",
+          role: "farmer",
+          name: "Vithalrao I01 Patil",
+          phone: "+919800009001",
+        });
+        const techI = await seedPersona({
+          email: "tech.i01@test.demo",
+          role: "technician",
+          name: "Ramesh I01 Tech",
+          phone: "+919800009002",
+        });
+        const adminI = await seedPersona({
+          email: "admin.i01@test.demo",
+          role: "admin",
+          name: "Nagpur I01 Admin",
+          phone: "+919800009003",
+        });
+
+        await master.query(
+          `INSERT INTO public.technician_profiles (profile_id, workshop_name, is_verified, is_available, phone)
+           VALUES ($1, 'I01 Garage', TRUE, TRUE, '+919800009002')
+           ON CONFLICT (profile_id) DO UPDATE SET is_verified = TRUE, is_available = TRUE;`,
+          [techI.profileId],
+        );
+
+        const eqIRes = await master.query(
+          `INSERT INTO public.equipment (farmer_id, type, make, model, serial_number, operating_hours)
+           VALUES ($1, 'Tractor', 'Mahindra', '575 DI', 'SN-I01-001', 500)
+           RETURNING id;`,
+          [farmerI.profileId],
+        );
+        const eqIId = eqIRes.rows[0].id;
+
+        const techIClient = await trackClient(techI.authId);
+        const adminIClient = await trackClient(adminI.authId);
+
+        // Subtest 1: Admin declines assigned 'REQUESTED' ticket (M1-MED-01)
+        await subT.test(
+          "TEST-15-01I.1: Admin decline on assigned REQUESTED ticket appends assigned tech UUID and logs admin actor in timeline",
+          async () => {
+            const rep1 = await master.query(
+              `INSERT INTO public.repair_requests (job_number, equipment_id, farmer_id, technician_id, status, delivery_mode, symptoms, location)
+               VALUES ('TB-I01-DEC-1', $1, $2, $3, 'REQUESTED', 'DOORSTEP', ARRAY['Hydraulics failure'], 'Nagpur Farm 1')
+               RETURNING id;`,
+              [eqIId, farmerI.profileId, techI.profileId],
+            );
+            const rep1Id = rep1.rows[0].id;
+
+            const res = await adminIClient.query(
+              "SELECT id, status, technician_id, declined_by FROM public.decline_repair_request($1, 'Admin reassigning to field specialist');",
+              [rep1Id],
+            );
+            const row = res.rows[0];
+            assert.equal(row.status, "REQUESTED");
+            assert.equal(row.technician_id, null);
+            assert.ok(
+              row.declined_by.includes(techI.profileId),
+              "declined_by must contain assigned tech ID",
+            );
+            assert.ok(
+              !row.declined_by.includes(adminI.profileId),
+              "declined_by must NOT contain admin ID",
+            );
+
+            const tlRes = await master.query(
+              "SELECT created_by_role, created_by_id, note FROM public.repair_timeline WHERE repair_request_id = $1 ORDER BY created_at DESC LIMIT 1;",
+              [rep1Id],
+            );
+            assert.equal(tlRes.rows[0].created_by_role, "admin");
+            assert.equal(tlRes.rows[0].created_by_id, adminI.profileId);
+            assert.ok(tlRes.rows[0].note.includes("Admin reassigning to field specialist"));
+          },
+        );
+
+        // Subtest 2: Assigned technician declines own 'REQUESTED' ticket (M1-MED-01)
+        await subT.test(
+          "TEST-15-01I.2: Assigned technician declines own REQUESTED ticket -> returns to queue with technician in declined_by",
+          async () => {
+            const rep2 = await master.query(
+              `INSERT INTO public.repair_requests (job_number, equipment_id, farmer_id, technician_id, status, delivery_mode, symptoms, location)
+               VALUES ('TB-I01-DEC-2', $1, $2, $3, 'REQUESTED', 'DOORSTEP', ARRAY['PTO seal leak'], 'Nagpur Farm 2')
+               RETURNING id;`,
+              [eqIId, farmerI.profileId, techI.profileId],
+            );
+            const rep2Id = rep2.rows[0].id;
+
+            const res = await techIClient.query(
+              "SELECT id, status, technician_id, declined_by FROM public.decline_repair_request($1, 'Too busy with urgent harvester repairs');",
+              [rep2Id],
+            );
+            const row = res.rows[0];
+            assert.equal(row.status, "REQUESTED");
+            assert.equal(row.technician_id, null);
+            assert.ok(row.declined_by.includes(techI.profileId));
+
+            const tlRes = await master.query(
+              "SELECT created_by_role, created_by_id, note FROM public.repair_timeline WHERE repair_request_id = $1 ORDER BY created_at DESC LIMIT 1;",
+              [rep2Id],
+            );
+            assert.equal(tlRes.rows[0].created_by_role, "technician");
+            assert.equal(tlRes.rows[0].created_by_id, techI.profileId);
+          },
+        );
+
+        // Subtest 3: Decline unassigned ticket fails closed (M1-MED-01)
+        await subT.test(
+          "TEST-15-01I.3: Decline on unassigned ticket (technician_id IS NULL) fails closed with CANNOT_DECLINE_UNASSIGNED (22000)",
+          async () => {
+            const rep3 = await master.query(
+              `INSERT INTO public.repair_requests (job_number, equipment_id, farmer_id, technician_id, status, delivery_mode, symptoms, location)
+               VALUES ('TB-I01-DEC-3', $1, $2, NULL, 'REQUESTED', 'DOORSTEP', ARRAY['Brake adjustment'], 'Nagpur Farm 3')
+               RETURNING id;`,
+              [eqIId, farmerI.profileId],
+            );
+            const rep3Id = rep3.rows[0].id;
+
+            await expectSqlFailure(
+              () =>
+                adminIClient.query(
+                  "SELECT public.decline_repair_request($1, 'Admin attempting unassigned decline');",
+                  [rep3Id],
+                ),
+              "22000",
+              "Admin declining unassigned ticket must fail 22000",
+            );
+            await expectSqlFailure(
+              () =>
+                techIClient.query(
+                  "SELECT public.decline_repair_request($1, 'Tech attempting unassigned decline');",
+                  [rep3Id],
+                ),
+              "22000",
+              "Technician declining unassigned ticket must fail 22000",
+            );
+          },
+        );
+
+        // Subtest 4: service_role execute privilege and decline execution (M1-MED-01)
+        await subT.test(
+          "TEST-15-01I.4: service_role holds EXECUTE privilege and executes decline_repair_request with admin claims",
+          async () => {
+            const privRes = await master.query(
+              "SELECT pg_catalog.has_function_privilege('service_role', 'public.decline_repair_request(uuid, text)', 'EXECUTE') AS has_exec;",
+            );
+            assert.equal(
+              privRes.rows[0].has_exec,
+              true,
+              "service_role must hold EXECUTE on decline_repair_request",
+            );
+
+            const rep4 = await master.query(
+              `INSERT INTO public.repair_requests (job_number, equipment_id, farmer_id, technician_id, status, delivery_mode, symptoms, location)
+               VALUES ('TB-I01-DEC-4', $1, $2, $3, 'REQUESTED', 'DOORSTEP', ARRAY['Electrical short'], 'Nagpur Farm 4')
+               RETURNING id;`,
+              [eqIId, farmerI.profileId, techI.profileId],
+            );
+            const rep4Id = rep4.rows[0].id;
+
+            await master.query("BEGIN;");
+            try {
+              await master.query("SET LOCAL ROLE service_role;");
+              await master.query(
+                `SELECT set_config('request.jwt.claim.sub', '${adminI.authId}', true);`,
+              );
+              await master.query(
+                "SELECT set_config('request.jwt.claim.role', 'service_role', true);",
+              );
+              const res = await master.query(
+                "SELECT id, status, technician_id, declined_by FROM public.decline_repair_request($1, 'Automated timeout decline');",
+                [rep4Id],
+              );
+              assert.equal(res.rows[0].status, "REQUESTED");
+              assert.equal(res.rows[0].technician_id, null);
+              assert.ok(res.rows[0].declined_by.includes(techI.profileId));
+              await master.query("COMMIT;");
+            } catch (err) {
+              await master.query("ROLLBACK;");
+              throw err;
+            }
+          },
+        );
+
+        // Subtest 5: reset_demo_data() scoped notification cleanup & demo equipment restoration (M1-MED-02)
+        await subT.test(
+          "TEST-15-01I.5: reset_demo_data cleans demo broadcast & staff notifications, preserves real non-demo notices, and restores baseline",
+          async () => {
+            const demoFarmerAuth = "00000000-0000-0000-0001-000000000001";
+            const demoTechProf = "00000000-0000-0000-0002-000000000001";
+            const demoTractorId = "00000000-0000-0000-0010-000000000001";
+
+            // Ensure demo personas exist in auth.users and profile contacts
+            await master.query(`
+              INSERT INTO auth.users (id, email)
+              VALUES
+                ('${demoFarmerAuth}', 'farmer.staging@terrabyte.app'),
+                ('00000000-0000-0000-0002-000000000001', 'tech.staging@terrabyte.app'),
+                ('00000000-0000-0000-0003-000000000001', 'admin.staging@terrabyte.app')
+              ON CONFLICT (id) DO NOTHING;
+              UPDATE public.profiles SET auth_user_id = '${demoFarmerAuth}', email = 'farmer.staging@terrabyte.app' WHERE id = '${demoFarmerAuth}';
+              UPDATE public.profiles SET auth_user_id = '00000000-0000-0000-0002-000000000001', email = 'tech.staging@terrabyte.app' WHERE id = '00000000-0000-0000-0002-000000000001';
+              UPDATE public.profiles SET auth_user_id = '00000000-0000-0000-0003-000000000001', email = 'admin.staging@terrabyte.app' WHERE id = '00000000-0000-0000-0003-000000000001';
+            `);
+
+            // Advance demo tractor hours above baseline and insert demo correction
+            await master.query("BEGIN;");
+            await master.query("SET LOCAL ROLE postgres;");
+            await master.query("SET terrabyte.equipment_op = 'governed_teardown';");
+            await master.query("SET terrabyte.allow_governed_teardown = 'on';");
+            await master.query(
+              `UPDATE public.equipment SET operating_hours = 1500 WHERE id = '${demoTractorId}';`,
+            );
+            await master.query(
+              `UPDATE public.equipment SET operating_hours = 750 WHERE id = '${eqIId}';`,
+            );
+            await master.query("COMMIT;");
+
+            await master.query(`
+              INSERT INTO public.equipment_hour_corrections (
+                equipment_id, current_hours_at_request, proposed_hours, requested_by, requested_by_role, status, reason
+              ) VALUES
+                ('${demoTractorId}', 1500, 1300, '${demoFarmerAuth}', 'farmer', 'PENDING', 'Demo farmer typo fix'),
+                ('${eqIId}', 750, 720, '${farmerI.profileId}', 'farmer', 'PENDING', 'Real farmer meter check');
+            `);
+
+            // Insert test notifications:
+            // 1. Demo broadcast notice to /admin matching demo equipment
+            // 2. Demo staff notice
+            // 3. Real non-demo admin broadcast notice (Mahindra 575 DI at real non-demo hours 750 -> 720)
+            // 4. Real non-demo technician notification
+            // 5. Real non-demo farmer personal notification
+            await master.query(`
+              INSERT INTO public.notifications (recipient_role, recipient_user_id, notification_text, link_target, is_read, created_at)
+              VALUES
+                ('admin', NULL, 'Hour correction pending verification for Mahindra 575 DI (1500 -> 1300 hrs).', '/admin', false, NOW()),
+                ('technician', '${demoTechProf}', 'Demo Tech Alert: Check TB-8841', '/technician', false, NOW()),
+                ('admin', NULL, 'Hour correction pending verification for Mahindra 575 DI (750 -> 720 hrs).', '/admin', false, NOW()),
+                ('technician', '${techI.profileId}', 'Real Tech Alert: Scheduled service ready', '/technician', false, NOW()),
+                ('farmer', '${farmerI.profileId}', 'Real Farmer Alert: Unique personal tractor update', '/farmer', false, NOW());
+            `);
+
+            const demoFarmerClient = await trackClient(demoFarmerAuth);
+            const resetRes = (
+              await demoFarmerClient.query("SELECT public.reset_demo_data() AS res;")
+            ).rows[0].res;
+            assert.equal(resetRes.success, true);
+
+            // Assert demo notices deleted
+            const demoBrdCnt = (
+              await master.query(
+                "SELECT count(*)::int AS cnt FROM public.notifications WHERE notification_text LIKE '%1500 -> 1300%' AND link_target = '/admin';",
+              )
+            ).rows[0].cnt;
+            assert.equal(demoBrdCnt, 0, "Demo broadcast notification must be wiped");
+
+            const demoStaffCnt = (
+              await master.query(
+                `SELECT count(*)::int AS cnt FROM public.notifications WHERE recipient_user_id = '${demoTechProf}';`,
+              )
+            ).rows[0].cnt;
+            assert.equal(demoStaffCnt, 0, "Demo staff notification must be wiped");
+
+            // Assert real non-demo notices 100% preserved
+            const realBrdCnt = (
+              await master.query(
+                "SELECT count(*)::int AS cnt FROM public.notifications WHERE notification_text LIKE '%750 -> 720%' AND link_target = '/admin';",
+              )
+            ).rows[0].cnt;
+            assert.equal(
+              realBrdCnt,
+              1,
+              "Real farmer admin broadcast notice must be 100% preserved",
+            );
+
+            const realTechCnt = (
+              await master.query(
+                `SELECT count(*)::int AS cnt FROM public.notifications WHERE recipient_user_id = '${techI.profileId}' AND notification_text = 'Real Tech Alert: Scheduled service ready';`,
+              )
+            ).rows[0].cnt;
+            assert.equal(realTechCnt, 1, "Real tech notification must be 100% preserved");
+
+            const realFarmerCnt = (
+              await master.query(
+                `SELECT count(*)::int AS cnt FROM public.notifications WHERE recipient_user_id = '${farmerI.profileId}' AND notification_text = 'Real Farmer Alert: Unique personal tractor update';`,
+              )
+            ).rows[0].cnt;
+            assert.equal(realFarmerCnt, 1, "Real farmer notification must be 100% preserved");
+
+            // Assert baseline hours restored
+            const eqHours = (
+              await master.query(
+                `SELECT id, demo_code, operating_hours FROM public.equipment WHERE demo_code IN ('e1', 'e2', 'e3') ORDER BY demo_code;`,
+              )
+            ).rows;
+            assert.equal(eqHours.find((e) => e.demo_code === "e1")?.operating_hours, 1240);
+            assert.equal(eqHours.find((e) => e.demo_code === "e2")?.operating_hours, 3120);
+            assert.equal(eqHours.find((e) => e.demo_code === "e3")?.operating_hours, 890);
+          },
+        );
+
+        // Subtest 6: Static check on supabase/seed.sql (M1-MED-02)
+        await subT.test(
+          "TEST-15-01I.6: Static verification of supabase/seed.sql synchronization (e2, e3, parts conflict, service_history immutability)",
+          () => {
+            const seedContent = fs.readFileSync(
+              path.join(process.cwd(), "supabase/seed.sql"),
+              "utf8",
+            );
+
+            // e2 synchronized to VST Shakti 130 DI with 3120 hours
+            assert.match(
+              seedContent,
+              /'Power Tiller',\s*'VST Shakti',\s*'130 DI'[\s\S]*?3120[\s\S]*?'e2'/,
+              "seed.sql must declare e2 as VST Shakti 130 DI with 3120 hours",
+            );
+
+            // e3 synchronized to John Deere W70 with 890 hours
+            assert.match(
+              seedContent,
+              /'Harvester',\s*'John Deere',\s*'W70'[\s\S]*?890[\s\S]*?'e3'/,
+              "seed.sql must declare e3 as John Deere W70 with 890 hours",
+            );
+
+            // service_centre_parts specifies service_centre_id and ON CONFLICT (service_centre_id, part_number)
+            assert.match(
+              seedContent,
+              /INSERT INTO public\.service_centre_parts\s*\([\s\S]*?service_centre_id[\s\S]*?ON CONFLICT\s*\(\s*service_centre_id\s*,\s*part_number\s*\)\s*DO UPDATE SET/,
+              "seed.sql must include service_centre_id and composite conflict target for parts",
+            );
+
+            // service_history uses ON CONFLICT (id) DO NOTHING to honor immutability trigger
+            assert.match(
+              seedContent,
+              /INSERT INTO public\.service_history[\s\S]*?ON CONFLICT\s*\(id\)\s*DO NOTHING;/,
+              "seed.sql must use ON CONFLICT (id) DO NOTHING on public.service_history",
+            );
+          },
+        );
+
+        // Subtest 7: delete_user_account() hard-delete cross-equipment hour log nullification (M1-MED-03)
+        await subT.test(
+          "TEST-15-01I.7: delete_user_account sets submitted_by = NULL on cross-equipment hour logs during hard deletion",
+          async () => {
+            const techDel1 = await seedPersona({
+              email: "techdel1.i01@test.demo",
+              role: "technician",
+              name: "Clean Tech Del 1",
+              phone: "+919800009011",
+            });
+            await master.query(
+              `INSERT INTO public.technician_profiles (profile_id, workshop_name, is_verified, is_available)
+               VALUES ($1, 'Del Tech 1 Garage', TRUE, TRUE);`,
+              [techDel1.profileId],
+            );
+
+            // TechDel1 logs hours on farmerI's tractor (eqIId)
+            const logRes = await master.query(
+              `INSERT INTO public.equipment_hour_logs (equipment_id, previous_hours, recorded_hours, entry_type, submitted_by, submitted_by_role, notes)
+               VALUES ($1, 500, 510, 'TECHNICIAN_WORKFLOW', $2, 'technician', 'Test log before deletion')
+               RETURNING id;`,
+              [eqIId, techDel1.profileId],
+            );
+            const logId = logRes.rows[0].id;
+
+            const techDel1Client = await trackClient(techDel1.authId);
+            const delRes = (
+              await techDel1Client.query("SELECT public.delete_user_account() AS res;")
+            ).rows[0].res;
+            assert.equal(delRes.success, true);
+            assert.equal(delRes.anonymized, false);
+
+            // Profile and auth user are purged
+            const profCnt = (
+              await master.query(
+                "SELECT count(*)::int AS cnt FROM public.profiles WHERE id = $1;",
+                [techDel1.profileId],
+              )
+            ).rows[0].cnt;
+            const authCnt = (
+              await master.query("SELECT count(*)::int AS cnt FROM auth.users WHERE id = $1;", [
+                techDel1.authId,
+              ])
+            ).rows[0].cnt;
+            assert.equal(profCnt, 0);
+            assert.equal(authCnt, 0);
+
+            // Farmer's hour log is 100% PRESERVED with submitted_by = NULL
+            const survLog = (
+              await master.query(
+                "SELECT id, equipment_id, recorded_hours, submitted_by FROM public.equipment_hour_logs WHERE id = $1;",
+                [logId],
+              )
+            ).rows[0];
+            assert.ok(survLog, "Hour log must survive actor account deletion");
+            assert.equal(survLog.equipment_id, eqIId);
+            assert.equal(survLog.recorded_hours, 510);
+            assert.equal(survLog.submitted_by, null, "submitted_by must be nullified");
+          },
+        );
+
+        // Subtest 8: delete_user_account() hard-delete cross-equipment hour correction nullification (M1-MED-03)
+        await subT.test(
+          "TEST-15-01I.8: delete_user_account sets requested_by = NULL and reviewed_by = NULL on cross-equipment hour corrections",
+          async () => {
+            const techDel2 = await seedPersona({
+              email: "techdel2.i01@test.demo",
+              role: "technician",
+              name: "Clean Tech Del 2",
+              phone: "+919800009012",
+            });
+            await master.query(
+              `INSERT INTO public.technician_profiles (profile_id, workshop_name, is_verified, is_available)
+               VALUES ($1, 'Del Tech 2 Garage', TRUE, TRUE);`,
+              [techDel2.profileId],
+            );
+
+            // Downward hour correction on farmerI's tractor (510 -> 495)
+            const corrRes = await master.query(
+              `INSERT INTO public.equipment_hour_corrections (equipment_id, current_hours_at_request, proposed_hours, requested_by, requested_by_role, reviewed_by, reviewed_at, status, reason)
+               VALUES ($1, 510, 495, $2, 'technician', $2, NOW(), 'APPROVED', 'Meter drift adjustment test')
+               RETURNING id;`,
+              [eqIId, techDel2.profileId],
+            );
+            const corrId = corrRes.rows[0].id;
+
+            const techDel2Client = await trackClient(techDel2.authId);
+            const delRes = (
+              await techDel2Client.query("SELECT public.delete_user_account() AS res;")
+            ).rows[0].res;
+            assert.equal(delRes.success, true);
+            assert.equal(delRes.anonymized, false);
+
+            const profCnt = (
+              await master.query(
+                "SELECT count(*)::int AS cnt FROM public.profiles WHERE id = $1;",
+                [techDel2.profileId],
+              )
+            ).rows[0].cnt;
+            assert.equal(profCnt, 0);
+
+            // Farmer's hour correction is 100% PRESERVED with requested_by = NULL and reviewed_by = NULL
+            const survCorr = (
+              await master.query(
+                "SELECT id, equipment_id, requested_by, reviewed_by FROM public.equipment_hour_corrections WHERE id = $1;",
+                [corrId],
+              )
+            ).rows[0];
+            assert.ok(survCorr, "Hour correction must survive actor account deletion");
+            assert.equal(survCorr.equipment_id, eqIId);
+            assert.equal(survCorr.requested_by, null, "requested_by must be nullified");
+            assert.equal(survCorr.reviewed_by, null, "reviewed_by must be nullified");
+          },
+        );
+
+        // Subtest 9: delete_user_account() owned equipment hour records purge (M1-MED-03)
+        await subT.test(
+          "TEST-15-01I.9: delete_user_account cleanly purges owned equipment and all associated hour records without touching other farmers",
+          async () => {
+            const farmerDel = await seedPersona({
+              email: "farmerdel.i01@test.demo",
+              role: "farmer",
+              name: "Clean Farmer Del",
+              phone: "+919800009013",
+            });
+
+            const eqDel = await master.query(
+              `INSERT INTO public.equipment (farmer_id, type, make, model, serial_number, operating_hours)
+               VALUES ($1, 'Tractor', 'Sonalika', 'DI 745', 'SN-DEL-EQ-001', 300)
+               RETURNING id;`,
+              [farmerDel.profileId],
+            );
+            const eqDelId = eqDel.rows[0].id;
+
+            const logDel = await master.query(
+              `INSERT INTO public.equipment_hour_logs (equipment_id, previous_hours, recorded_hours, entry_type, submitted_by, submitted_by_role, notes)
+               VALUES ($1, 0, 300, 'INITIAL_REGISTRATION', $2, 'farmer', 'Initial hours registration')
+               RETURNING id;`,
+              [eqDelId, farmerDel.profileId],
+            );
+            const logDelId = logDel.rows[0].id;
+
+            const corrDel = await master.query(
+              `INSERT INTO public.equipment_hour_corrections (equipment_id, current_hours_at_request, proposed_hours, requested_by, requested_by_role, status, reason)
+               VALUES ($1, 300, 280, $2, 'farmer', 'PENDING', 'Farmer adjustment reason')
+               RETURNING id;`,
+              [eqDelId, farmerDel.profileId],
+            );
+            const corrDelId = corrDel.rows[0].id;
+
+            const farmerDelClient = await trackClient(farmerDel.authId);
+            const delRes = (
+              await farmerDelClient.query("SELECT public.delete_user_account() AS res;")
+            ).rows[0].res;
+            assert.equal(delRes.success, true);
+            assert.equal(delRes.anonymized, false);
+
+            // Assert departing farmer's equipment and records are purged
+            const eqCnt = (
+              await master.query(
+                "SELECT count(*)::int AS cnt FROM public.equipment WHERE id = $1;",
+                [eqDelId],
+              )
+            ).rows[0].cnt;
+            const logCnt = (
+              await master.query(
+                "SELECT count(*)::int AS cnt FROM public.equipment_hour_logs WHERE id = $1;",
+                [logDelId],
+              )
+            ).rows[0].cnt;
+            const corrCnt = (
+              await master.query(
+                "SELECT count(*)::int AS cnt FROM public.equipment_hour_corrections WHERE id = $1;",
+                [corrDelId],
+              )
+            ).rows[0].cnt;
+            assert.equal(eqCnt, 0, "Owned equipment must be deleted");
+            assert.equal(logCnt, 0, "Owned equipment hour logs must be deleted");
+            assert.equal(corrCnt, 0, "Owned equipment hour corrections must be deleted");
+
+            // Assert other farmer's equipment (eqIId) and hour records remain 100% untouched
+            const otherEqCnt = (
+              await master.query(
+                "SELECT count(*)::int AS cnt FROM public.equipment WHERE id = $1;",
+                [eqIId],
+              )
+            ).rows[0].cnt;
+            assert.equal(otherEqCnt, 1, "Other farmer's equipment must remain intact");
+          },
+        );
+
+        // Subtest 10: Static verification of declineRepairRequest client guard & error mapping (M1-MED-01 Task 4)
+        await subT.test(
+          "TEST-15-01I.10: Static verification of declineRepairRequest client guard for unassigned repairs and CANNOT_DECLINE_UNASSIGNED mapping",
+          () => {
+            const repairServiceContent = fs.readFileSync(
+              path.join(process.cwd(), "src/lib/services/repair-requests.ts"),
+              "utf8",
+            );
+
+            assert.match(
+              repairServiceContent,
+              /if\s*\(\s*!repair\.technician_id\s*\)\s*\{\s*throw new Error\(\s*["']Cannot decline an unassigned repair job\.["']\s*\);?\s*\}/,
+              "declineRepairRequest must reject unassigned tickets client-side before RPC call",
+            );
+
+            assert.match(
+              repairServiceContent,
+              /declineError\.message\?\.includes\(\s*["']CANNOT_DECLINE_UNASSIGNED["']\s*\)/,
+              "declineRepairRequest must explicitly map CANNOT_DECLINE_UNASSIGNED RPC errors",
             );
           },
         );

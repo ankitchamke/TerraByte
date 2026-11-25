@@ -11,16 +11,16 @@ TerraByte adheres to a strict test-driven development and continuous backpressur
 
 ## 2. Documented Closure & Phase 15 M1 Verification Baseline (`2026-11-09`)
 
-### 2A. Phase 15 Milestone M1 Live PG17 Verification (`2026-11-09`)
+### 2A. Phase 15 Milestone M1 Live PG17 Verification (`2026-11-25` — Post-`#50`)
 
 - **Automated Test Suite (`npm test` -> `node --test tests/*.test.mjs`)**:
-  - **Clean `#01..#46 -> M1` PG17 (`localhost:54432/postgres`)**: **443 passing test assertions (`0` failed, `0` skipped, `0` cancelled; `4445.35ms`)** across **27 tracked `.test.mjs` files on disk** (`430` preserved baseline assertions + `6` units in `tests/phase-15-hours-and-rls.test.mjs` + `7` units in `tests/phase-15-auth-registration-regression.test.mjs`).
-  - **Upgrade-Path PG17 (`localhost:54432/upgrade_m1`)**: **443 passing test assertions (`0` failed, `0` skipped, `0` cancelled; `4071.47ms`)** across all **27** files.
+  - **Clean `#01..#50` PG17 Topology A (`localhost:54491/postgres`)**: **485 passing test assertions (`0` failed, `0` skipped, `0` cancelled; `7548.00ms`)** across **27 tracked `.test.mjs` files on disk** (`TEST-15-01A..I` in `tests/phase-15-hours-and-rls.test.mjs`, `7` units in `tests/phase-15-auth-registration-regression.test.mjs`, and all Phase 1–14 suites).
+  - **Multi-Topology `#50` Replay & Regression**: Verified on Topology A (`47/47`), Topology B non-superuser `postgres` (`46/46`), Topology C2 clean upgrade (`47/47`), Topology C1 stateful upgrade (`0` row loss), Statement-0 `42501` negative preflight, and `seed.sql` double-replay idempotency.
 - **Dynamic PG17 RLS & Function Parity**: **25 / 25** `public.*` tables verified with `rowsecurity = t` and `>= 1` policy (`23` baseline + `equipment_hour_logs` + `equipment_hour_corrections`); all **19** M1/remediated functions verified (`3` `SECURITY INVOKER` guards + `16` `OWNER TO postgres` `SECURITY DEFINER` RPCs/triggers with `search_path=""`). Temporary `terrabyte_phase15_m1_verify` removed cleanly after verification; `terrabyte_phase14_m1_test` (`54332`), Stage 2 clean baseline (`supabase_db_ubqgvhcfmrvnmrbllcom` @ `54422`), and `scratch/phase-15/*` preserved untouched.
 - **Production & Staging Builds (`npm run build:production` / `npm run build:staging`)**:
-  - `npm run build:production`: **PASS** (Vite 8.1.5 + Nitro `vercel`, `3.38s` client, `2.48s` SSR, `1.70s` Nitro, `0` errors).
-  - `npm run build:staging`: **PASS** (`2.90s` client, `2.44s` SSR, `1.11s` Nitro, `0` errors).
-- **M1 TypeScript / ESLint**: `0` errors and `0` warnings across all new/clean M1 files (`types.ts`, `phase15.ts`, `equipment.ts`, `notifications.ts`, `repair-notes.ts`, `hour-governance-panel.tsx`, `farmer/equipment/*`, and both `phase-15-*.test.mjs` suites); `0` TS or non-Prettier lint errors in M1 diff hunks (`i18n/index.tsx`, `tb-store.ts`, `admin/index.tsx`, `technician/job/$id.tsx`, `repair-requests.ts`).
+  - `npm run build:production`: **PASS** (Vite 8.1.5 + Nitro `vercel`, `2.96s` client, `2.42s` SSR, `1.01s` Nitro, `0` errors).
+  - `npm run build:staging`: **PASS** (`3.26s` client, `3.40s` SSR, `1.45s` Nitro, `0` errors).
+- **M1 TypeScript / ESLint**: `0` errors and `0` warnings across `tests/phase-15-hours-and-rls.test.mjs`, `src/lib/services/repair-requests.ts` (`npx eslint`), and all new/clean M1 files; `0` TS errors in Task 4 `declineRepairRequest()` diff hunks.
 
 ### 2B. Phase 14 Historical Closure Baseline (`2026-11-09` @ `09fd6ce`)
 
@@ -61,10 +61,10 @@ TerraByte adheres to a strict test-driven development and continuous backpressur
 | `tests/phase-14-m4-dropoff-lifecycle.test.mjs` | Phase 14 M4: live PG17 custody receipt `RCP-TB-*`, downsized capacity, standby & release | **18 units passing** (`Ph 14 Closure`) |
 | `tests/phase-14-m5-dispatch.test.mjs` | Phase 14 M5: live PG17 manual dispatch, OCC lock, mandatory reason, former tech revocation | **15 units passing** (`Ph 14 & Ph 15 M1`) |
 | `tests/phase-14-routing-and-matching.test.mjs` | Phase 14 M2: workshop-origin OSRM, Option C ranking, zero Haversine ban, outage fallback | **15 passing** (`Ph 14 & Ph 15 M1`) |
-| `tests/phase-15-hours-and-rls.test.mjs` | Phase 15 M1: PG17 hour ledger (`TEST-15-01A..E`), Option A & `'REQUESTED'` lock, `(a)–(g)` DAC/RLS & 3-layer GUC matrix, server lifecycle & `decline_repair_request()`, multi-repair immobility, teardown, EN/HI/MR parity & zero M2 leakage | **6 units passing** (`Ph 15 M1 Local PG17`) |
+| `tests/phase-15-hours-and-rls.test.mjs` | Phase 15 M1: PG17 hour ledger (`TEST-15-01A..E`), `M1-CRIT-01` (`01F`), `M1-HIGH-01` (`01G`), `M1-HIGH-02` (`01H`), `M1-MED-01..03` (`01I.1–I.10`), Option A & `'REQUESTED'` lock, DAC/RLS & 3-layer GUC matrix, server lifecycle & `decline_repair_request()` | **47 subtests passing** (`Ph 15 M1 `#47`–`#50` Local PG17`) |
 | `tests/phase-15-auth-registration-regression.test.mjs` | Phase 15 M1 Strategy B: `on_auth_user_created` enabled on `auth.users`, `handle_new_user()`/`notify_admin_on_technician_registration()` `OWNER TO postgres` & `search_path=""`, hardened grants, farmer/tech/admin-stub/self-escalation/bare-insert regression | **7 units passing** (`Ph 15 M1 Local PG17`) |
 
-*(Total verified passing workspace assertions at Phase 15 M1 completion: **443 / 443** across all **27** tracked files on both clean `#01..#46 -> M1` PG17 and upgrade-path PG17).*
+*(Total verified passing workspace assertions at Phase 15 M1 closure [`#47`–`#50`, `50` cumulative migrations]: **485 / 485** across all **27** tracked files on clean `#01..#50` PG17 Topology A).*
 
 ---
 
@@ -204,4 +204,4 @@ Phase 17 consolidates final release verification, Phase 14's deferred staging QA
 
 ---
 
-*Testing document updated: 2026-11-09 — Recorded Phase 15 Milestone M1 Local PG17 Completion (`443 / 443` tests across `27` suites verified on clean `#01..#46 -> M1` & upgrade-path PG17, `25/25` public table RLS, `build:production` & `build:staging` pass; `M2–M6` Pending, `ADR-009` & `ADR-010` Pending Approval, Phase 17 Exclusive Prod Release)*
+*Testing document updated: 2026-11-25 — Recorded Phase 15 Milestone M1 & `M1-CRIT-01`/`M1-HIGH-01`/`M1-HIGH-02`/`M1-MED-01..03` Local PG17 Completion (`485 / 485` tests across `27` suites verified on `#01..#50` PG17 Topology A, `25/25` public table RLS, `build:production` & `build:staging` pass; `BLK-B04` deferred to M6/Phase 17, `M2–M6` Pending, `ADR-009` & `ADR-010` Pending Approval, Phase 17 Exclusive Prod Release)*

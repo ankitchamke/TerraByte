@@ -136,12 +136,12 @@ VALUES
   (
     '00000000-0000-0000-0010-000000000002',
     '00000000-0000-0000-0001-000000000001',
-    'Harvester',
-    'Kubota',
-    'DC-68G',
+    'Power Tiller',
+    'VST Shakti',
+    '130 DI',
     2023,
-    'KBDC68-23-7710',
-    680,
+    'VST130-23-009112',
+    3120,
     NULL,
     'Operational',
     'e2'
@@ -149,12 +149,12 @@ VALUES
   (
     '00000000-0000-0000-0010-000000000003',
     '00000000-0000-0000-0001-000000000001',
-    'Pump',
-    'Kirloskar',
-    'KDS 5HP',
-    2019,
-    'KIR-5HP-19-3321',
-    2210,
+    'Harvester',
+    'John Deere',
+    'W70',
+    2020,
+    'JD-W70-20-00192',
+    890,
     NULL,
     'Operational',
     'e3'
@@ -449,9 +449,7 @@ VALUES
     'INV-MH-0442',
     'S-3'
   )
-ON CONFLICT (id) DO UPDATE SET
-  total_cost = EXCLUDED.total_cost,
-  operating_hours = EXCLUDED.operating_hours;
+ON CONFLICT (id) DO NOTHING;
 
 -- 8. REPAIR TIMELINE (DEMO DATA)
 INSERT INTO public.repair_timeline (
@@ -515,6 +513,7 @@ VALUES
 
 -- 8. SERVICE CENTRE PARTS CATALOG (DEMO DATA)
 INSERT INTO public.service_centre_parts (
+  service_centre_id,
   part_number,
   name,
   spec,
@@ -524,12 +523,12 @@ INSERT INTO public.service_centre_parts (
   unit_price,
   location
 ) VALUES
-  ('0433171', 'Fuel Injector Nozzle Set', 'Bosch 0433171 (x4)', 'Fuel system', ARRAY['Mahindra 575 DI'], 3, 2200, 'Depot Shelf A-02'),
-  ('005556958R1', 'Inline Fuel Filter', 'Mahindra 005556958R1', 'Fuel system', ARRAY['Mahindra 575 DI'], 8, 350, 'Depot Shelf A-03'),
-  ('AL120788', 'Lift Cylinder Seal Kit', 'JD AL120788', 'Hydraulics', ARRAY['John Deere 5050D'], 2, 1650, 'Depot Shelf B-01'),
-  ('HY-GARD-15W30', 'Hydraulic Oil 15W-30', 'JD Hy-Gard, litres', 'Hydraulics', ARRAY['John Deere 5050D'], 5, 320, 'Depot Drum Rack B-04'),
-  ('26243171', 'Starter Motor Assembly', 'Lucas-TVS 12V 2.2kW', 'Electrical', ARRAY['Mahindra 575 DI', 'Swaraj 744 FE'], 1, 5800, 'Depot Shelf C-01')
-ON CONFLICT (part_number) DO UPDATE SET
+  ('00000000-0000-0000-0003-000000000001'::uuid, '0433171', 'Fuel Injector Nozzle Set', 'Bosch 0433171 (x4)', 'Fuel system', ARRAY['Mahindra 575 DI'], 3, 2200, 'Depot Shelf A-02'),
+  ('00000000-0000-0000-0003-000000000001'::uuid, '005556958R1', 'Inline Fuel Filter', 'Mahindra 005556958R1', 'Fuel system', ARRAY['Mahindra 575 DI'], 8, 350, 'Depot Shelf A-03'),
+  ('00000000-0000-0000-0003-000000000001'::uuid, 'AL120788', 'Lift Cylinder Seal Kit', 'JD AL120788', 'Hydraulics', ARRAY['John Deere 5050D'], 2, 1650, 'Depot Shelf B-01'),
+  ('00000000-0000-0000-0003-000000000001'::uuid, 'HY-GARD-15W30', 'Hydraulic Oil 15W-30', 'JD Hy-Gard, litres', 'Hydraulics', ARRAY['John Deere 5050D'], 5, 320, 'Depot Drum Rack B-04'),
+  ('00000000-0000-0000-0003-000000000001'::uuid, '26243171', 'Starter Motor Assembly', 'Lucas-TVS 12V 2.2kW', 'Electrical', ARRAY['Mahindra 575 DI', 'Swaraj 744 FE'], 1, 5800, 'Depot Shelf C-01')
+ON CONFLICT (service_centre_id, part_number) DO UPDATE SET
   name = EXCLUDED.name,
   spec = EXCLUDED.spec,
   category = EXCLUDED.category,

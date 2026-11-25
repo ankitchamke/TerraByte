@@ -10,6 +10,7 @@ import {
   Info,
   MapPin,
   Plus,
+  RefreshCw,
   Settings2,
   Shield,
   ShieldAlert,
@@ -21,12 +22,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Card, DemoTag, StatusPill, useOnline } from "@/components/tb";
 import { Badge } from "@/components/ui/badge";
+import { SyncOutboxDrawer } from "@/components/offline/sync-outbox-drawer";
 import {
   formatSnapshotAgeLabel,
   isCacheStale,
   readTechnicianJobListSnapshot,
   writeTechnicianJobListSnapshot,
+  type OfflineMutationRecord,
 } from "@/lib/offline/read-cache";
+import {
+  attachAutoSyncListeners,
+  listTechnicianOutbox,
+  subscribeOutboxChanges,
+} from "@/lib/offline/sync-queue";
 import { Button } from "@/components/ui/button";
 import { ago } from "@/lib/tb-store";
 import { useAuth } from "@/lib/auth";
@@ -75,6 +83,8 @@ function TechHome() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [offlineSnapshotAt, setOfflineSnapshotAt] = useState<string | null>(null);
+  const [outboxItems, setOutboxItems] = useState<OfflineMutationRecord[]>([]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Workshop governance dialogs state
   const [registerOpen, setRegisterOpen] = useState(false);
@@ -137,6 +147,32 @@ function TechHome() {
       setLoading(false);
     }
   }, [profile?.id, online]);
+
+  const refreshOutbox = useCallback(() => {
+    if (!profile?.id) {
+      setOutboxItems([]);
+      return;
+    }
+    void listTechnicianOutbox(profile.id)
+      .then(setOutboxItems)
+      .catch(() => {});
+  }, [profile?.id]);
+
+  useEffect(() => {
+    refreshOutbox();
+    const unsub = subscribeOutboxChanges(refreshOutbox);
+    const detach = attachAutoSyncListeners(
+      () => profile?.id,
+      () => {
+        refreshOutbox();
+        void loadData();
+      },
+    );
+    return () => {
+      unsub();
+      detach();
+    };
+  }, [profile?.id, refreshOutbox, loadData]);
 
   useEffect(() => {
     void loadData();
@@ -232,7 +268,21 @@ function TechHome() {
           <h1 className="truncate text-3xl font-bold">{techName}</h1>
           <p className="text-sm text-muted-foreground">{workshopName}</p>
         </div>
-        <DemoTag />
+        <div className="flex items-center gap-2">
+          {outboxItems.length > 0 && profile?.id && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setDrawerOpen(true)}
+              className="gap-1.5 text-xs"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Sync Queue ({outboxItems.length})
+            </Button>
+          )}
+          <DemoTag />
+        </div>
       </div>
       {offlineSnapshotAt && (
         <div
@@ -249,7 +299,7 @@ function TechHome() {
           <span className="text-muted-foreground">
             {isCacheStale(offlineSnapshotAt)
               ? "Snapshot is over 15 minutes old — reconnect to refresh jobs."
-              : "Showing your saved assigned jobs offline (read-only)."}
+              : "Showing your saved assigned jobs · offline checklist & note queue active."}
           </span>
         </div>
       )}
@@ -736,6 +786,19 @@ function TechHome() {
       {done.length > 0 && <Section title={`Completed (${done.length})`} list={done} empty="" />}
       {cancelled.length > 0 && (
         <Section title={`Cancelled (${cancelled.length})`} list={cancelled} empty="" isCancelled />
+      )}
+      {profile?.id && (
+        <SyncOutboxDrawer
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          profileId={profile.id}
+          items={outboxItems}
+          online={online}
+          onChanged={async () => {
+            refreshOutbox();
+            await loadData();
+          }}
+        />
       )}
     </div>
   );

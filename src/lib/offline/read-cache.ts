@@ -8,12 +8,60 @@ import type {
 } from "@/lib/services/repair-requests";
 
 const DB_NAME = "terrabyte-field-offline-v1";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_JOB_SNAPSHOTS = "job_snapshots";
 const STORE_JOB_LIST_SNAPSHOTS = "job_list_snapshots";
+const STORE_MUTATION_OUTBOX = "mutation_outbox";
 const ACTIVE_PROFILE_STORAGE_KEY = "tb_offline_active_profile_v1";
 
 export const OFFLINE_STALE_THRESHOLD_MINUTES = 15;
+
+export type AllowedOfflineMutationType = "UPSERT_CHECKLIST_ITEM" | "ADD_REPAIR_NOTE";
+
+export type OutboxMutationStatus =
+  "QUEUED" | "SYNCING" | "FAILED_TRANSIENT" | "NEEDS_REVIEW" | "DISCARDED";
+
+export interface OutboxServerSnapshot {
+  id: string;
+  repair_request_id: string;
+  item_key: string;
+  category: string;
+  label: string;
+  is_required: boolean;
+  state: string;
+  notes: string | null;
+  version: number;
+  updated_by: string | null;
+  updated_at: string;
+}
+
+export interface OfflineMutationPayload {
+  itemKey?: string | undefined;
+  itemLabel?: string | undefined;
+  state?: string | undefined;
+  notes?: string | null | undefined;
+  expectedVersion?: number | null | undefined;
+  noteText?: string | undefined;
+  isInternal?: boolean | undefined;
+}
+
+export interface OfflineMutationRecord {
+  outboxKey: string;
+  profileId: string;
+  clientMutationId: string;
+  repairRequestId: string;
+  jobNumber?: string | null | undefined;
+  mutationType: AllowedOfflineMutationType;
+  status: OutboxMutationStatus;
+  payload: OfflineMutationPayload;
+  attemptCount: number;
+  lastError: string | null;
+  conflictCode: string | null;
+  serverSnapshot: OutboxServerSnapshot | null;
+  clientRecordedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface CachedServiceHistorySummary {
   id: string;
@@ -51,6 +99,10 @@ function canUseIndexedDb(): boolean {
 
 function buildSnapshotKey(profileId: string, repairId: string): string {
   return `${profileId}::${repairId}`;
+}
+
+export function buildOutboxKey(profileId: string, clientMutationId: string): string {
+  return `${profileId}::${clientMutationId}`;
 }
 
 export function isCacheStale(
@@ -93,6 +145,15 @@ function openOfflineDb(): Promise<IDBDatabase | null> {
             keyPath: "profileId",
           });
           listStore.createIndex("by_cached_at", "cachedAt", { unique: false });
+        }
+        if (!db.objectStoreNames.contains(STORE_MUTATION_OUTBOX)) {
+          const outboxStore = db.createObjectStore(STORE_MUTATION_OUTBOX, {
+            keyPath: "outboxKey",
+          });
+          outboxStore.createIndex("by_profile", "profileId", { unique: false });
+          outboxStore.createIndex("by_repair", "repairRequestId", { unique: false });
+          outboxStore.createIndex("by_status", "status", { unique: false });
+          outboxStore.createIndex("by_created_at", "createdAt", { unique: false });
         }
       };
       req.onsuccess = () => resolve(req.result);
@@ -204,7 +265,6 @@ export async function readTechnicianJobSnapshot(
       return hit;
     }
 
-    // Also allow lookup by job_number ONLY within the authenticated user's profile partition
     const idx = store.index("by_profile");
     const allForProfile = await idbRequest<TechnicianJobSnapshot[]>(idx.getAll(profileId));
     if (!Array.isArray(allForProfile)) return null;
@@ -230,7 +290,6 @@ export async function writeTechnicianJobListSnapshot(
   if (!db) return;
 
   try {
-    // Cache ONLY assigned jobs belonging to this technician (never unassigned queue jobs)
     const assignedOnly = repairs.filter((r) => r.technician_id === profileId);
     const snapshot: TechnicianJobListSnapshot = {
       profileId,
@@ -267,6 +326,80 @@ export async function readTechnicianJobListSnapshot(
   }
 }
 
+export async function putOutboxRecord(record: OfflineMutationRecord): Promise<void> {
+  if (!record.profileId || !record.clientMutationId) return;
+  const db = await openOfflineDb();
+  if (!db) return;
+
+  try {
+    const tx = db.transaction(STORE_MUTATION_OUTBOX, "readwrite");
+    tx.objectStore(STORE_MUTATION_OUTBOX).put({
+      ...record,
+      outboxKey: buildOutboxKey(record.profileId, record.clientMutationId),
+    });
+    await waitTx(tx);
+  } finally {
+    db.close();
+  }
+}
+
+export async function getOutboxRecord(
+  profileId: string,
+  clientMutationId: string,
+): Promise<OfflineMutationRecord | null> {
+  if (!profileId || !clientMutationId) return null;
+  const db = await openOfflineDb();
+  if (!db) return null;
+
+  try {
+    const tx = db.transaction(STORE_MUTATION_OUTBOX, "readonly");
+    const hit = await idbRequest<OfflineMutationRecord>(
+      tx.objectStore(STORE_MUTATION_OUTBOX).get(buildOutboxKey(profileId, clientMutationId)),
+    );
+    if (!hit || hit.profileId !== profileId) return null;
+    return hit;
+  } finally {
+    db.close();
+  }
+}
+
+export async function listOutboxRecordsForProfile(
+  profileId: string,
+): Promise<OfflineMutationRecord[]> {
+  if (!profileId) return [];
+  const db = await openOfflineDb();
+  if (!db) return [];
+
+  try {
+    const tx = db.transaction(STORE_MUTATION_OUTBOX, "readonly");
+    const idx = tx.objectStore(STORE_MUTATION_OUTBOX).index("by_profile");
+    const rows = await idbRequest<OfflineMutationRecord[]>(idx.getAll(profileId));
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .filter((r) => r.profileId === profileId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  } finally {
+    db.close();
+  }
+}
+
+export async function deleteOutboxRecord(
+  profileId: string,
+  clientMutationId: string,
+): Promise<void> {
+  if (!profileId || !clientMutationId) return;
+  const db = await openOfflineDb();
+  if (!db) return;
+
+  try {
+    const tx = db.transaction(STORE_MUTATION_OUTBOX, "readwrite");
+    tx.objectStore(STORE_MUTATION_OUTBOX).delete(buildOutboxKey(profileId, clientMutationId));
+    await waitTx(tx);
+  } finally {
+    db.close();
+  }
+}
+
 export async function purgeProfileOfflineCache(profileId?: string): Promise<void> {
   if (!profileId) {
     await clearAllOfflineUserData();
@@ -277,18 +410,34 @@ export async function purgeProfileOfflineCache(profileId?: string): Promise<void
   if (!db) return;
 
   try {
-    const tx = db.transaction([STORE_JOB_SNAPSHOTS, STORE_JOB_LIST_SNAPSHOTS], "readwrite");
+    const tx = db.transaction(
+      [STORE_JOB_SNAPSHOTS, STORE_JOB_LIST_SNAPSHOTS, STORE_MUTATION_OUTBOX],
+      "readwrite",
+    );
     const jobStore = tx.objectStore(STORE_JOB_SNAPSHOTS);
     const listStore = tx.objectStore(STORE_JOB_LIST_SNAPSHOTS);
+    const outboxStore = tx.objectStore(STORE_MUTATION_OUTBOX);
+
     listStore.delete(profileId);
 
-    const idx = jobStore.index("by_profile");
-    const keys = await idbRequest<IDBValidKey[]>(idx.getAllKeys(profileId));
-    if (Array.isArray(keys)) {
-      for (const key of keys) {
+    const jobKeys = await idbRequest<IDBValidKey[]>(
+      jobStore.index("by_profile").getAllKeys(profileId),
+    );
+    if (Array.isArray(jobKeys)) {
+      for (const key of jobKeys) {
         jobStore.delete(key);
       }
     }
+
+    const outboxKeys = await idbRequest<IDBValidKey[]>(
+      outboxStore.index("by_profile").getAllKeys(profileId),
+    );
+    if (Array.isArray(outboxKeys)) {
+      for (const key of outboxKeys) {
+        outboxStore.delete(key);
+      }
+    }
+
     await waitTx(tx);
   } finally {
     db.close();
@@ -307,9 +456,13 @@ export async function clearAllOfflineUserData(): Promise<void> {
   const db = await openOfflineDb();
   if (db) {
     try {
-      const tx = db.transaction([STORE_JOB_SNAPSHOTS, STORE_JOB_LIST_SNAPSHOTS], "readwrite");
+      const tx = db.transaction(
+        [STORE_JOB_SNAPSHOTS, STORE_JOB_LIST_SNAPSHOTS, STORE_MUTATION_OUTBOX],
+        "readwrite",
+      );
       tx.objectStore(STORE_JOB_SNAPSHOTS).clear();
       tx.objectStore(STORE_JOB_LIST_SNAPSHOTS).clear();
+      tx.objectStore(STORE_MUTATION_OUTBOX).clear();
       await waitTx(tx);
     } finally {
       db.close();
@@ -329,7 +482,7 @@ export async function clearAllOfflineUserData(): Promise<void> {
 /**
  * Shared-device cross-profile protection: if the authenticated profile switches
  * from a previous cached profile ID without explicit signout, wipe all cached offline
- * IndexedDB stores immediately so prior user job snapshots cannot remain on device.
+ * IndexedDB stores immediately so prior user job snapshots and outbox items cannot remain on device.
  */
 export async function recordActiveProfileId(profileId: string | null): Promise<void> {
   if (typeof window === "undefined") return;

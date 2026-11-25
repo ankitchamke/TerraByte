@@ -13,6 +13,7 @@ export interface RepairNoteWithAuthor {
   repair_request_id: string;
   author_id: string;
   note_text: string;
+  is_internal?: boolean;
   created_at: string;
   author: Pick<ProfileRow, "id" | "full_name" | "role"> | null;
 }
@@ -98,7 +99,7 @@ export async function getRepairNotes(repairRequestId: string): Promise<RepairNot
   const { data, error } = await supabase
     .from("repair_notes")
     .select(
-      "id, repair_request_id, author_id, note_text, created_at, author:author_id(id, full_name, role)",
+      "id, repair_request_id, author_id, note_text, is_internal, created_at, author:author_id(id, full_name, role)",
     )
     .eq("repair_request_id", resolvedId)
     .order("created_at", { ascending: true });
@@ -122,6 +123,7 @@ export async function getRepairNotes(repairRequestId: string): Promise<RepairNot
 export async function addRepairNote(
   repairRequestId: string,
   noteText: string,
+  isInternal = false,
 ): Promise<RepairNoteWithAuthor> {
   if (!repairRequestId) throw new Error("Repair request ID is required.");
 
@@ -188,9 +190,10 @@ export async function addRepairNote(
       repair_request_id: repair.id,
       author_id: profile.id,
       note_text: trimmedText,
+      is_internal: Boolean(isInternal),
     })
     .select(
-      "id, repair_request_id, author_id, note_text, created_at, author:author_id(id, full_name, role)",
+      "id, repair_request_id, author_id, note_text, is_internal, created_at, author:author_id(id, full_name, role)",
     )
     .single();
 
@@ -198,19 +201,21 @@ export async function addRepairNote(
     throw new Error(`Failed to save repair note: ${insertError?.message}`);
   }
 
-  // 5. Coordinated state: record audit event in public.repair_timeline
-  const { error: timelineError } = await supabase.from("repair_timeline").insert({
-    repair_request_id: repair.id,
-    status: "NOTE",
-    note: trimmedText,
-    created_by_role: profile.role,
-    created_by_id: profile.id,
-  });
+  // 5. Coordinated state: record audit event in public.repair_timeline (skipped for internal notes)
+  if (!isInternal) {
+    const { error: timelineError } = await supabase.from("repair_timeline").insert({
+      repair_request_id: repair.id,
+      status: "NOTE",
+      note: trimmedText,
+      created_by_role: profile.role,
+      created_by_id: profile.id,
+    });
 
-  if (timelineError) {
-    console.warn(
-      `[TerraByte] Warning: Failed to record timeline entry for note: ${timelineError.message}`,
-    );
+    if (timelineError) {
+      console.warn(
+        `[TerraByte] Warning: Failed to record timeline entry for note: ${timelineError.message}`,
+      );
+    }
   }
 
   // Important rule (Phase 4.3): Do NOT generate notifications for every internal technician note.

@@ -35,6 +35,12 @@ import {
   type RepairStatus,
   type Role,
 } from "@/lib/tb-store";
+import {
+  attachAutoSyncListeners,
+  getOutboxSummary,
+  subscribeOutboxChanges,
+  type OutboxSummary,
+} from "@/lib/offline/sync-queue";
 import { homeFor, refreshProfile, signOut, useAuth, type AppRole } from "@/lib/auth";
 import {
   getNotificationCategory,
@@ -248,6 +254,43 @@ export function Shell({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
+  const [outboxSummary, setOutboxSummary] = useState<OutboxSummary>({
+    totalActive: 0,
+    queuedCount: 0,
+    conflictCount: 0,
+    transientErrorCount: 0,
+    repairActiveCount: 0,
+    repairConflictCount: 0,
+  });
+
+  useEffect(() => {
+    const pid = role === "technician" ? profile?.id : null;
+    if (!pid) {
+      setOutboxSummary({
+        totalActive: 0,
+        queuedCount: 0,
+        conflictCount: 0,
+        transientErrorCount: 0,
+        repairActiveCount: 0,
+        repairConflictCount: 0,
+      });
+      return;
+    }
+
+    const refreshOutbox = () => {
+      void getOutboxSummary(pid)
+        .then(setOutboxSummary)
+        .catch(() => {});
+    };
+
+    refreshOutbox();
+    const unsub = subscribeOutboxChanges(refreshOutbox);
+    const detachAuto = attachAutoSyncListeners(() => profile?.id, refreshOutbox);
+    return () => {
+      unsub();
+      detachAuto();
+    };
+  }, [role, profile?.id]);
 
   // Demo account detection and reset state
   const isDemo = Boolean(userId && isDesignatedDemoAccount(email));
@@ -483,7 +526,9 @@ export function Shell({
           {role === "farmer"
             ? t("common.offlineBanner")
             : role === "technician"
-              ? "Offline read cache active — viewing saved assigned jobs (queued sync coming in M5)"
+              ? outboxSummary.totalActive > 0
+                ? `Offline read cache active — ${outboxSummary.queuedCount} queued${outboxSummary.conflictCount > 0 ? `, ${outboxSummary.conflictCount} needs review` : ""}`
+                : "Offline read cache active — checklist & work note updates queue automatically"
               : "Offline — reconnect to submit changes"}
         </div>
       )}
@@ -525,6 +570,21 @@ export function Shell({
             </button>
           )}
           <div className="ml-auto flex items-center gap-1">
+            {role === "technician" && outboxSummary.totalActive > 0 && (
+              <Link
+                to="/technician"
+                className={cn(
+                  "mr-1 inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold",
+                  outboxSummary.conflictCount > 0
+                    ? "border-destructive/50 bg-destructive/10 text-destructive"
+                    : "border-warning/50 bg-warning/15 text-warning-foreground",
+                )}
+              >
+                {outboxSummary.conflictCount > 0
+                  ? `${outboxSummary.conflictCount} conflict`
+                  : `${outboxSummary.queuedCount} pending sync`}
+              </Link>
+            )}
             {role === "farmer" && <FarmerLanguageSelector className="mr-1" />}
             <Link
               to="/profile"
@@ -730,8 +790,7 @@ export function Shell({
               </div>
               <AlertDialogDescription className="text-xs text-muted-foreground space-y-2 pt-1 text-left leading-relaxed">
                 <span className="block">
-                  This will clear demo repair tickets, quotes, parts requisitions, and audit logs.
-                  Balasaheb's 3 tractors are restored to Operational and Nagpur Service Centre depot stock is reset to the 5 canonical parts.
+                  This will clear demo repair tickets, quotes, parts requisitions, and audit logs. Balasaheb's 3 tractors are restored to Operational and Nagpur Service Centre depot stock is reset to the 5 canonical parts.
                 </span>
                 <span className="block">
                   Any newly created demo records will be removed. Real user data and other service centres are not affected.

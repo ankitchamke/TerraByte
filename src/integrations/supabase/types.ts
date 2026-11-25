@@ -588,6 +588,7 @@ export type Database = {
           author_id: string;
           created_at: string;
           id: string;
+          is_internal: boolean;
           note_text: string;
           repair_request_id: string;
         };
@@ -595,6 +596,7 @@ export type Database = {
           author_id: string;
           created_at?: string;
           id?: string;
+          is_internal?: boolean;
           note_text: string;
           repair_request_id: string;
         };
@@ -602,6 +604,7 @@ export type Database = {
           author_id?: string;
           created_at?: string;
           id?: string;
+          is_internal?: boolean;
           note_text?: string;
           repair_request_id?: string;
         };
@@ -2135,6 +2138,69 @@ export type Database = {
           },
         ];
       };
+      offline_mutation_receipts: {
+        Row: {
+          actor_profile_id: string;
+          applied_at: string;
+          client_mutation_id: string;
+          client_recorded_at: string | null;
+          conflict_code: string | null;
+          created_at: string;
+          id: string;
+          mutation_type: string;
+          outcome: string;
+          repair_request_id: string;
+          result_payload: Json;
+          server_snapshot: Json | null;
+          target_record_id: string | null;
+        };
+        Insert: {
+          actor_profile_id: string;
+          applied_at?: string;
+          client_mutation_id: string;
+          client_recorded_at?: string | null;
+          conflict_code?: string | null;
+          created_at?: string;
+          id?: string;
+          mutation_type: string;
+          outcome: string;
+          repair_request_id: string;
+          result_payload?: Json;
+          server_snapshot?: Json | null;
+          target_record_id?: string | null;
+        };
+        Update: {
+          actor_profile_id?: string;
+          applied_at?: string;
+          client_mutation_id?: string;
+          client_recorded_at?: string | null;
+          conflict_code?: string | null;
+          created_at?: string;
+          id?: string;
+          mutation_type?: string;
+          outcome?: string;
+          repair_request_id?: string;
+          result_payload?: Json;
+          server_snapshot?: Json | null;
+          target_record_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "offline_mutation_receipts_actor_profile_id_fkey";
+            columns: ["actor_profile_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "offline_mutation_receipts_repair_request_id_fkey";
+            columns: ["repair_request_id"];
+            isOneToOne: false;
+            referencedRelation: "repair_requests";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       vidarbha_crop_advisories: {
         Row: {
           advisory_code: string;
@@ -2769,6 +2835,34 @@ export type Database = {
           p_repair_request_id: string;
         };
         Returns: Database["public"]["Tables"]["repair_checklist_items"]["Row"][];
+      };
+      replay_offline_checklist_item: {
+        Args: {
+          p_client_mutation_id: string;
+          p_repair_request_id: string;
+          p_item_key: string;
+          p_state: string;
+          p_notes?: string | null;
+          p_expected_version?: number | null;
+          p_client_recorded_at?: string | null;
+        };
+        Returns: Json;
+      };
+      replay_offline_repair_note: {
+        Args: {
+          p_client_mutation_id: string;
+          p_repair_request_id: string;
+          p_note_text: string;
+          p_is_internal?: boolean;
+          p_client_recorded_at?: string | null;
+        };
+        Returns: Json;
+      };
+      prune_old_offline_mutation_receipts: {
+        Args: {
+          p_retention_days?: number;
+        };
+        Returns: Json;
       };
     };
     Enums: {

@@ -22,16 +22,22 @@ import {
   type ChecklistItemState,
   type RepairChecklistItemRow,
 } from "@/lib/services/checklists";
+import type { OfflineMutationRecord } from "@/lib/offline/read-cache";
+import { enqueueOfflineChecklistItem, isLikelyNetworkError } from "@/lib/offline/sync-queue";
 import { cn } from "@/lib/utils";
 
 interface TechnicianChecklistPanelProps {
   repairId: string;
+  jobNumber?: string | null | undefined;
+  profileId?: string | null | undefined;
   repairStatus: string;
-  requestType?: string | null;
+  requestType?: string | null | undefined;
   items: RepairChecklistItemRow[];
+  queuedItemsByKey?: Record<string, OfflineMutationRecord> | undefined;
   isAuthorizedTech: boolean;
   online: boolean;
   onUpdated: () => Promise<void>;
+  onOutboxChanged?: (() => Promise<void> | void) | undefined;
 }
 
 const STATE_OPTIONS: Array<{ value: ChecklistItemState; label: string; activeCls: string }> = [
@@ -64,12 +70,16 @@ const STATE_OPTIONS: Array<{ value: ChecklistItemState; label: string; activeCls
 
 export function TechnicianChecklistPanel({
   repairId,
+  jobNumber,
+  profileId,
   repairStatus,
   requestType,
   items,
+  queuedItemsByKey = {},
   isAuthorizedTech,
   online,
   onUpdated,
+  onOutboxChanged,
 }: TechnicianChecklistPanelProps) {
   const [seeding, setSeeding] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -84,10 +94,12 @@ export function TechnicianChecklistPanel({
   const isHoldOrTerminal = ["CANCELLATION_REQUESTED", "COMPLETED", "CANCELLED"].includes(
     repairStatus,
   );
-  const canEdit = isAuthorizedTech && !isRequested && !isHoldOrTerminal && online;
+  const canEditOnline = isAuthorizedTech && !isRequested && !isHoldOrTerminal && online;
+  const canQueueOrEdit =
+    isAuthorizedTech && !isRequested && !isHoldOrTerminal && (online || Boolean(profileId));
 
   const handleSeedFromTemplateOrDefault = async (useStarterPreset = false) => {
-    if (!canEdit || seeding) return;
+    if (!canEditOnline || seeding) return;
     setSeeding(true);
     try {
       const seeded = await seedRepairChecklist(
@@ -112,11 +124,39 @@ export function TechnicianChecklistPanel({
     }
   };
 
+  const queueChecklistUpdate = async (
+    item: RepairChecklistItemRow,
+    nextState: ChecklistItemState,
+    noteValue: string,
+  ) => {
+    if (!profileId) {
+      throw new Error("Reconnect to update inspection checklist items.");
+    }
+    await enqueueOfflineChecklistItem({
+      profileId,
+      repairRequestId: repairId,
+      jobNumber,
+      itemKey: item.item_key,
+      itemLabel: item.label,
+      state: nextState,
+      notes: noteValue.trim() || null,
+      expectedVersion: item.version,
+    });
+    if (onOutboxChanged) {
+      await onOutboxChanged();
+    }
+  };
+
   const handleStateChange = async (item: RepairChecklistItemRow, nextState: ChecklistItemState) => {
-    if (!canEdit || busyKey) return;
+    if (!canQueueOrEdit || busyKey) return;
     setBusyKey(item.item_key);
+    const draftNote = notesDraft[item.item_key] ?? item.notes ?? "";
     try {
-      const draftNote = notesDraft[item.item_key] ?? item.notes ?? "";
+      if (!online) {
+        await queueChecklistUpdate(item, nextState, draftNote);
+        toast.info("Checklist update queued offline — will sync on reconnect.");
+        return;
+      }
       await updateRepairChecklistItem({
         repairRequestId: repairId,
         itemKey: item.item_key,
@@ -126,6 +166,11 @@ export function TechnicianChecklistPanel({
       });
       await onUpdated();
     } catch (err) {
+      if (isLikelyNetworkError(err) && profileId) {
+        await queueChecklistUpdate(item, nextState, draftNote);
+        toast.info("Connection lost — checklist update queued offline.");
+        return;
+      }
       toast.error(err instanceof Error ? err.message : "Failed to update checklist item.");
       await onUpdated().catch(() => {});
     } finally {
@@ -134,10 +179,15 @@ export function TechnicianChecklistPanel({
   };
 
   const handleSaveNote = async (item: RepairChecklistItemRow) => {
-    if (!canEdit || busyKey) return;
+    if (!canQueueOrEdit || busyKey) return;
     setBusyKey(item.item_key);
+    const draftNote = notesDraft[item.item_key] ?? item.notes ?? "";
     try {
-      const draftNote = notesDraft[item.item_key] ?? item.notes ?? "";
+      if (!online) {
+        await queueChecklistUpdate(item, item.state as ChecklistItemState, draftNote);
+        toast.info("Checklist note queued offline — will sync on reconnect.");
+        return;
+      }
       await updateRepairChecklistItem({
         repairRequestId: repairId,
         itemKey: item.item_key,
@@ -148,6 +198,11 @@ export function TechnicianChecklistPanel({
       toast.success("Checklist note saved.");
       await onUpdated();
     } catch (err) {
+      if (isLikelyNetworkError(err) && profileId) {
+        await queueChecklistUpdate(item, item.state as ChecklistItemState, draftNote);
+        toast.info("Connection lost — checklist note queued offline.");
+        return;
+      }
       toast.error(err instanceof Error ? err.message : "Failed to save checklist note.");
       await onUpdated().catch(() => {});
     } finally {
@@ -156,7 +211,7 @@ export function TechnicianChecklistPanel({
   };
 
   const handleAddCustom = async () => {
-    if (!canEdit || addingCustom || !customLabel.trim()) return;
+    if (!canEditOnline || addingCustom || !customLabel.trim()) return;
     setAddingCustom(true);
     try {
       await addCustomChecklistItem({
@@ -214,10 +269,11 @@ export function TechnicianChecklistPanel({
         <div className="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs text-warning-foreground">
           <WifiOff className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <p className="font-semibold">Offline read-only mode</p>
+            <p className="font-semibold">Offline queue active</p>
             <p className="text-muted-foreground">
-              Viewing cached checklist snapshot. Reconnect to update checklist items or notes
-              (offline queued edits arrive in M5).
+              {canQueueOrEdit
+                ? "Checklist item states and inspection notes queue locally and sync automatically when signal returns."
+                : "Viewing cached checklist snapshot. Accept this ticket online before logging inspection items."}
             </p>
           </div>
         </div>
@@ -239,7 +295,7 @@ export function TechnicianChecklistPanel({
               ? "Initialize this preventive ticket's package inspection checklist."
               : "No inspection checklist attached yet. Breakdown repairs without a checklist remain optional to keep turnaround fast."}
           </p>
-          {canEdit && (
+          {canEditOnline && (
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -282,8 +338,12 @@ export function TechnicianChecklistPanel({
 
           <div className="space-y-3">
             {items.map((item) => {
-              const draft = notesDraft[item.item_key] ?? item.notes ?? "";
-              const noteDirty = draft.trim() !== (item.notes ?? "").trim();
+              const queued = queuedItemsByKey[item.item_key];
+              const effectiveState = queued?.payload.state || item.state;
+              const effectiveNote =
+                queued?.payload.notes !== undefined ? queued.payload.notes : item.notes;
+              const draft = notesDraft[item.item_key] ?? effectiveNote ?? "";
+              const noteDirty = draft.trim() !== (effectiveNote ?? "").trim();
               const isBusy = busyKey === item.item_key;
 
               return (
@@ -303,6 +363,19 @@ export function TechnicianChecklistPanel({
                         >
                           {item.is_required ? "Mandatory" : "Optional"}
                         </Badge>
+                        {queued && (
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              "text-[10px] px-1.5 py-0",
+                              queued.status === "NEEDS_REVIEW"
+                                ? "border-destructive/50 bg-destructive/10 text-destructive"
+                                : "border-warning/60 bg-warning/15 text-warning-foreground",
+                            )}
+                          >
+                            {queued.status === "NEEDS_REVIEW" ? "Needs review" : "Queued offline"}
+                          </Badge>
+                        )}
                       </div>
                       <p className="text-sm font-semibold text-foreground">{item.label}</p>
                     </div>
@@ -313,12 +386,12 @@ export function TechnicianChecklistPanel({
 
                   <div className="flex flex-wrap gap-1.5">
                     {STATE_OPTIONS.map((opt) => {
-                      const active = item.state === opt.value;
+                      const active = effectiveState === opt.value;
                       return (
                         <button
                           key={opt.value}
                           type="button"
-                          disabled={!canEdit || isBusy}
+                          disabled={!canQueueOrEdit || isBusy}
                           onClick={() => void handleStateChange(item, opt.value)}
                           className={cn(
                             "rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-60",
@@ -337,7 +410,7 @@ export function TechnicianChecklistPanel({
                     <input
                       type="text"
                       maxLength={500}
-                      disabled={!canEdit || isBusy}
+                      disabled={!canQueueOrEdit || isBusy}
                       value={draft}
                       onChange={(e) =>
                         setNotesDraft((prev) => ({
@@ -348,7 +421,7 @@ export function TechnicianChecklistPanel({
                       placeholder="Inspection note (optional, <= 500 chars)…"
                       className="flex-1 rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs text-foreground disabled:opacity-60"
                     />
-                    {canEdit && noteDirty && (
+                    {canQueueOrEdit && noteDirty && (
                       <Button
                         type="button"
                         size="sm"
@@ -366,7 +439,7 @@ export function TechnicianChecklistPanel({
             })}
           </div>
 
-          {canEdit && items.length < 40 && (
+          {canEditOnline && items.length < 40 && (
             <div className="rounded-xl border border-border/70 bg-muted/20 p-3 space-y-2">
               <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                 <Wrench className="h-3.5 w-3.5 text-muted-foreground" />

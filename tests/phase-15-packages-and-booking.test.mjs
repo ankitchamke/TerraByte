@@ -180,11 +180,11 @@ test("TEST-15-03G: Phase 15 M3 EN/HI/MR i18n parity, Devanagari scripts & M3 cli
   assert.match(repairDetailSrc, /phase15\.preventivePackages\.repairDetailScopeTitle/);
   assert.match(repairDetailSrc, /phase15\.preventivePackages\.inspectFirstDisclosure/);
 
-  // M3-D3 Option 3A PrototypeStatusCard update
+  // M3-D3 -> M5 PrototypeStatusCard completion update
   assert.match(
     protoCardSrc,
-    /Verified preventive rule & package catalog \+ offline sync \(in progress\)/,
-    "M3-D3: PrototypeStatusCard must reflect verified preventive rule & package catalog + offline sync (in progress)",
+    /Verified preventive rule & package catalog \+ technician offline sync \(staging\)/,
+    "M5: PrototypeStatusCard must reflect verified preventive rule & package catalog + technician offline sync (staging)",
   );
 });
 

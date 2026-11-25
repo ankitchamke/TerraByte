@@ -11,6 +11,7 @@ import {
   MapPin,
   PackageSearch,
   Plus,
+  RefreshCw,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -118,7 +119,19 @@ import {
   readTechnicianJobSnapshot,
   writeTechnicianJobSnapshot,
   type CachedServiceHistorySummary,
+  type OfflineMutationRecord,
 } from "@/lib/offline/read-cache";
+import {
+  attachAutoSyncListeners,
+  enqueueOfflineRepairNote,
+  flushTechnicianOutbox,
+  isLikelyNetworkError,
+  listTechnicianOutbox,
+  subscribeOutboxChanges,
+} from "@/lib/offline/sync-queue";
+import { SyncOutboxDrawer } from "@/components/offline/sync-outbox-drawer";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/technician/job/$id")({
   head: () => meta("Job", "Repair job details and actions."),
@@ -191,6 +204,18 @@ function Job() {
   const [declineOpen, setDeclineOpen] = useState(false);
   const [dispatchLocation, setDispatchLocation] = useState<RepairDispatchLocation | null>(null);
   const [partRequests, setPartRequests] = useState<ServiceCentrePartRequestDetail[]>([]);
+  const [outboxItems, setOutboxItems] = useState<OfflineMutationRecord[]>([]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const refreshOutbox = useCallback(() => {
+    if (!profile?.id) {
+      setOutboxItems([]);
+      return;
+    }
+    void listTechnicianOutbox(profile.id)
+      .then(setOutboxItems)
+      .catch(() => {});
+  }, [profile?.id]);
 
   const loadData = useCallback(async () => {
     try {
@@ -374,6 +399,22 @@ function Job() {
     repairId: r?.id || id,
     onUpdate: loadData,
   });
+
+  useEffect(() => {
+    refreshOutbox();
+    const unsub = subscribeOutboxChanges(refreshOutbox);
+    const detach = attachAutoSyncListeners(
+      () => profile?.id,
+      () => {
+        refreshOutbox();
+        void loadData();
+      },
+    );
+    return () => {
+      unsub();
+      detach();
+    };
+  }, [profile?.id, refreshOutbox, loadData]);
 
   if (loading) {
     return (
@@ -569,13 +610,65 @@ function Job() {
           <span className="font-semibold">
             Cached snapshot · {formatSnapshotAgeLabel(offlineSnapshotAt)}
           </span>
-          <span className="text-muted-foreground">
-            {isCacheStale(offlineSnapshotAt)
-              ? "Snapshot is over 15 minutes old — reconnect for live updates."
-              : "Read-only offline snapshot; interactive updates require signal until M5."}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-muted-foreground">
+              {isCacheStale(offlineSnapshotAt)
+                ? "Snapshot is over 15 minutes old — reconnect to refresh live ticket state."
+                : "Offline queue active — checklist & work note updates queue locally."}
+            </span>
+            {outboxItems.filter((x) => x.repairRequestId === r.id).length > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setDrawerOpen(true)}
+                className="h-7 text-xs"
+              >
+                Inspect Queue ({outboxItems.filter((x) => x.repairRequestId === r.id).length})
+              </Button>
+            )}
+          </div>
         </div>
       )}
+
+      {profile?.id &&
+        outboxItems.filter((x) => x.repairRequestId === r.id).length > 0 &&
+        !offlineSnapshotAt && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-xs">
+            <span className="font-semibold text-foreground">
+              {outboxItems.filter((x) => x.repairRequestId === r.id).length} queued or flagged
+              offline update(s) for this job
+            </span>
+            <div className="flex items-center gap-2">
+              {online && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    void flushTechnicianOutbox(profile.id).then(async () => {
+                      refreshOutbox();
+                      await loadData();
+                    })
+                  }
+                  className="h-7 gap-1 text-xs"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  Sync Now
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setDrawerOpen(true)}
+                className="h-7 text-xs"
+              >
+                Review Queue
+              </Button>
+            </div>
+          </div>
+        )}
 
       {/* Workshop Drop-Off Delivery Badge & Custody Status (Phase 14 M4) */}
       {r.delivery_mode === "WORKSHOP_DROPOFF" && (
@@ -907,12 +1000,25 @@ function Job() {
       {isUuid(r.id) && (
         <TechnicianChecklistPanel
           repairId={r.id}
+          jobNumber={r.job_number}
+          profileId={profile?.id}
           repairStatus={r.status}
           requestType={r.request_type}
           items={checklistItems}
+          queuedItemsByKey={Object.fromEntries(
+            outboxItems
+              .filter(
+                (x) =>
+                  x.repairRequestId === r.id &&
+                  x.mutationType === "UPSERT_CHECKLIST_ITEM" &&
+                  x.payload.itemKey,
+              )
+              .map((x) => [x.payload.itemKey as string, x]),
+          )}
           isAuthorizedTech={r.technician_id === profile?.id || profile?.role === "service_centre"}
           online={online}
           onUpdated={loadData}
+          onOutboxChanged={refreshOutbox}
         />
       )}
 
@@ -1096,10 +1202,17 @@ function Job() {
       {r.status === "IN_PROGRESS" && !pendingQuote && (
         <InProgress
           repairId={r.id}
+          jobNumber={r.job_number}
+          profileId={profile?.id}
+          online={online}
           r={adaptedRepair}
           realRepair={r}
           notes={notes}
+          queuedNotes={outboxItems.filter(
+            (x) => x.repairRequestId === r.id && x.mutationType === "ADD_REPAIR_NOTE",
+          )}
           onUpdate={loadData}
+          onOutboxChanged={refreshOutbox}
           checklistSummary={checklistSummary}
           isQuoteApproved={Boolean(approvedQuote)}
           hasPendingParts={
@@ -1112,6 +1225,26 @@ function Job() {
           }
         />
       )}
+
+      {r.technician_id === profile?.id &&
+        isUuid(r.id) &&
+        !(r.status === "IN_PROGRESS" && !pendingQuote) &&
+        ["ACCEPTED", "QUOTE_PENDING", "QUOTE_REVISED", "IN_PROGRESS", "WAITING_FOR_PARTS"].includes(
+          r.status,
+        ) && (
+          <AcceptedNotesCard
+            repairId={r.id}
+            jobNumber={r.job_number}
+            profileId={profile?.id}
+            online={online}
+            notes={notes}
+            queuedNotes={outboxItems.filter(
+              (x) => x.repairRequestId === r.id && x.mutationType === "ADD_REPAIR_NOTE",
+            )}
+            onUpdate={loadData}
+            onOutboxChanged={refreshOutbox}
+          />
+        )}
 
       {r.status === "WAITING_FOR_PARTS" && (
         <Waiting
@@ -1214,6 +1347,19 @@ function Job() {
           </ol>
         </div>
       </details>
+      {profile?.id && (
+        <SyncOutboxDrawer
+          open={drawerOpen}
+          onClose={() => setDrawerOpen(false)}
+          profileId={profile.id}
+          items={outboxItems}
+          online={online}
+          onChanged={async () => {
+            refreshOutbox();
+            await loadData();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -1830,12 +1976,185 @@ function QuoteBuilder({
   );
 }
 
+function TechnicianWorkNotesSection({
+  repairId,
+  jobNumber,
+  profileId,
+  online,
+  notes,
+  queuedNotes = [],
+  onUpdate,
+  onOutboxChanged,
+}: {
+  repairId: string;
+  jobNumber?: string | null | undefined;
+  profileId?: string | null | undefined;
+  online: boolean;
+  notes: RepairNoteWithAuthor[];
+  queuedNotes?: OfflineMutationRecord[] | undefined;
+  onUpdate: () => Promise<void>;
+  onOutboxChanged?: (() => void) | undefined;
+}) {
+  const [note, setNote] = useState("");
+  const [isInternal, setIsInternal] = useState(false);
+  const [noteSubmitting, setNoteSubmitting] = useState(false);
+
+  const handleAddNote = async () => {
+    const trimmed = note.trim();
+    if (!trimmed || noteSubmitting) return;
+    setNoteSubmitting(true);
+    try {
+      if (!online && profileId) {
+        await enqueueOfflineRepairNote({
+          profileId,
+          repairRequestId: repairId,
+          jobNumber,
+          noteText: trimmed,
+          isInternal,
+        });
+        setNote("");
+        setIsInternal(false);
+        onOutboxChanged?.();
+        toast.info("Repair note queued offline — will sync automatically on reconnect.");
+        return;
+      }
+
+      await addRepairNote(repairId, trimmed, isInternal);
+      setNote("");
+      setIsInternal(false);
+      toast.success(
+        isInternal ? "Internal technician note saved" : "Note saved and added to timeline",
+      );
+      await onUpdate();
+    } catch (err: any) {
+      if (isLikelyNetworkError(err) && profileId) {
+        await enqueueOfflineRepairNote({
+          profileId,
+          repairRequestId: repairId,
+          jobNumber,
+          noteText: trimmed,
+          isInternal,
+        });
+        setNote("");
+        setIsInternal(false);
+        onOutboxChanged?.();
+        toast.info("Connection interrupted — repair note queued offline.");
+        return;
+      }
+      console.error("[TerraByte] Failed to add note:", err);
+      toast.error(err?.message || "Failed to add note");
+    } finally {
+      setNoteSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <Card className="space-y-2.5">
+        <Label>Add technician note</Label>
+        <div className="flex gap-2">
+          <input
+            className={input}
+            maxLength={1000}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="e.g. Injector removed, fuel line cleaned"
+          />
+          <button
+            disabled={!note.trim() || noteSubmitting}
+            onClick={() => void handleAddNote()}
+            className={cn(btn.primary, "disabled:opacity-50")}
+          >
+            {noteSubmitting ? "Adding…" : online ? "Add" : "Queue"}
+          </button>
+        </div>
+        <label className="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+          <input
+            type="checkbox"
+            checked={isInternal}
+            onChange={(e) => setIsInternal(e.target.checked)}
+          />
+          Internal technician-only note (hidden from farmer &amp; timeline)
+        </label>
+      </Card>
+      {(notes.length > 0 || queuedNotes.length > 0) && (
+        <Card className="space-y-2">
+          <Label>Technician work notes ({notes.length + queuedNotes.length})</Label>
+          <div className="space-y-2 max-h-60 overflow-y-auto">
+            {notes.map((n) => (
+              <div key={n.id} className="rounded-xl border border-border bg-muted/40 p-3 text-sm">
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground mb-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-semibold text-foreground">
+                      {n.author?.full_name || "Technician"}
+                    </span>
+                    {n.is_internal && (
+                      <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                        Internal
+                      </Badge>
+                    )}
+                  </div>
+                  <span>{ago(new Date(n.created_at).getTime())} ago</span>
+                </div>
+                <p className="text-foreground leading-relaxed">{n.note_text}</p>
+              </div>
+            ))}
+            {queuedNotes.map((q) => (
+              <div
+                key={q.clientMutationId}
+                className="rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground mb-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-semibold text-foreground">You (offline draft)</span>
+                    <Badge
+                      variant="outline"
+                      className="border-warning/60 text-warning-foreground text-[10px] px-1.5 py-0"
+                    >
+                      {q.status === "NEEDS_REVIEW" ? "Needs review" : "Queued offline"}
+                    </Badge>
+                    {q.payload.isInternal && (
+                      <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+                        Internal
+                      </Badge>
+                    )}
+                  </div>
+                  <span>{ago(new Date(q.createdAt).getTime())} ago</span>
+                </div>
+                <p className="text-foreground leading-relaxed">{q.payload.noteText}</p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function AcceptedNotesCard(props: {
+  repairId: string;
+  jobNumber?: string | null | undefined;
+  profileId?: string | null | undefined;
+  online: boolean;
+  notes: RepairNoteWithAuthor[];
+  queuedNotes?: OfflineMutationRecord[] | undefined;
+  onUpdate: () => Promise<void>;
+  onOutboxChanged?: (() => void) | undefined;
+}) {
+  return <TechnicianWorkNotesSection {...props} />;
+}
+
 interface InProgressProps {
   repairId: string;
+  jobNumber?: string | null | undefined;
+  profileId?: string | null | undefined;
+  online: boolean;
   r: Repair;
   realRepair?: RepairRequestDetail | null;
   notes: RepairNoteWithAuthor[];
+  queuedNotes?: OfflineMutationRecord[] | undefined;
   onUpdate: () => Promise<void>;
+  onOutboxChanged?: (() => void) | undefined;
   checklistSummary?: ChecklistSummary;
   isQuoteApproved?: boolean;
   hasPendingParts?: boolean;
@@ -1843,16 +2162,20 @@ interface InProgressProps {
 
 function InProgress({
   repairId,
+  jobNumber,
+  profileId,
+  online,
   r,
   realRepair,
   notes,
+  queuedNotes = [],
   onUpdate,
+  onOutboxChanged,
   checklistSummary,
   isQuoteApproved = true,
   hasPendingParts = false,
 }: InProgressProps) {
   const isWorkLocked = !isQuoteApproved || hasPendingParts;
-  const [note, setNote] = useState("");
   const [mode, setMode] = useState<"none" | "parts" | "complete" | "test_failed">("none");
   const [catalogParts, setCatalogParts] = useState<ServiceCentrePart[]>([]);
   const [p, setP] = useState(() => {
@@ -1891,7 +2214,6 @@ function InProgress({
   const [final, setFinal] = useState("");
   const [photo, setPhoto] = useState("");
   const [tested, setTested] = useState(false);
-  const [noteSubmitting, setNoteSubmitting] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const handleFailTesting = async () => {
@@ -1910,22 +2232,6 @@ function InProgress({
       toast.error(err?.message || "Failed to record testing failure");
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleAddNote = async () => {
-    if (!note.trim() || noteSubmitting) return;
-    setNoteSubmitting(true);
-    try {
-      await addRepairNote(repairId, note.trim());
-      setNote("");
-      toast.success("Note saved and added to timeline");
-      await onUpdate();
-    } catch (err: any) {
-      console.error("[TerraByte] Failed to add note:", err);
-      toast.error(err?.message || "Failed to add note");
-    } finally {
-      setNoteSubmitting(false);
     }
   };
 
@@ -2022,43 +2328,16 @@ function InProgress({
 
   return (
     <div className="space-y-3">
-      <Card className="space-y-2">
-        <Label>Add technician note</Label>
-        <div className="flex gap-2">
-          <input
-            className={input}
-            maxLength={300}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="e.g. Injector removed, fuel line cleaned"
-          />
-          <button
-            disabled={!note.trim() || noteSubmitting}
-            onClick={handleAddNote}
-            className={cn(btn.primary, "disabled:opacity-50")}
-          >
-            {noteSubmitting ? "Adding…" : "Add"}
-          </button>
-        </div>
-      </Card>
-      {notes.length > 0 && (
-        <Card className="space-y-2">
-          <Label>Technician work notes ({notes.length})</Label>
-          <div className="space-y-2 max-h-60 overflow-y-auto">
-            {notes.map((n) => (
-              <div key={n.id} className="rounded-xl border border-border bg-muted/40 p-3 text-sm">
-                <div className="flex items-center justify-between text-xs text-muted-foreground mb-1">
-                  <span className="font-semibold text-foreground">
-                    {n.author?.full_name || "Technician"}
-                  </span>
-                  <span>{ago(new Date(n.created_at).getTime())} ago</span>
-                </div>
-                <p className="text-foreground leading-relaxed">{n.note_text}</p>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
+      <TechnicianWorkNotesSection
+        repairId={repairId}
+        jobNumber={jobNumber}
+        profileId={profileId}
+        online={online}
+        notes={notes}
+        queuedNotes={queuedNotes}
+        onUpdate={onUpdate}
+        onOutboxChanged={onOutboxChanged}
+      />
       {mode === "none" && (
         <div className="space-y-2">
           {isWorkLocked && (

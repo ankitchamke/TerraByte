@@ -12,6 +12,8 @@ import { useEffect, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { PrototypeStatusCard } from "@/components/prototype-status-card";
 import { I18nProvider } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth";
+import { recordActiveProfileId } from "@/lib/offline/read-cache";
 
 import appCss from "../styles.css?url";
 function NotFoundComponent() {
@@ -77,7 +79,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "TerraByte — Farm equipment repair coordination" },
-      { name: "description", content: "From breakdown to back in the field: assessment, matched technicians, transparent quotes and live repair tracking." },
+      {
+        name: "description",
+        content:
+          "From breakdown to back in the field: assessment, matched technicians, transparent quotes and live repair tracking.",
+      },
       { property: "og:title", content: "TerraByte — Farm equipment repair coordination" },
       { property: "og:description", content: "From breakdown to back in the field, faster." },
       { property: "og:type", content: "website" },
@@ -89,9 +95,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap",
+      },
     ],
   }),
   shellComponent: RootShell,
@@ -116,6 +126,19 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const { ready, profile } = useAuth();
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+      // Non-fatal in private browsing or restricted hosts
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    void recordActiveProfileId(profile?.id ?? null);
+  }, [ready, profile?.id]);
 
   return (
     <QueryClientProvider client={queryClient}>

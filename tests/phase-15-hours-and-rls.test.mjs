@@ -1598,6 +1598,7 @@ test(
           "preventive_alert_states",
         ];
         const m3New1Table = ["preventive_service_packages"];
+        const m4New2Tables = ["checklist_templates", "repair_checklist_items"];
         const excluded19Tables = [
           "facility_bay_reservations",
           "facility_memberships",
@@ -1689,7 +1690,7 @@ test(
            ORDER BY c.relname;`,
         );
         const tableByName = new Map(tableRes.rows.map((row) => [row.table_name, row]));
-        assert.equal(tableByName.size, 30, "Expected exact 30 RLS-protected public tables");
+        assert.equal(tableByName.size, 32, "Expected exact 32 RLS-protected public tables");
         for (const row of tableRes.rows) {
           assert.equal(row.relrowsecurity, true, `public.${row.table_name} must enable RLS`);
           assert.ok(
@@ -1698,9 +1699,15 @@ test(
           );
         }
 
-        for (const name of [...aligned4Tables, ...m1New2Tables, ...m2New4Tables, ...m3New1Table]) {
+        for (const name of [
+          ...aligned4Tables,
+          ...m1New2Tables,
+          ...m2New4Tables,
+          ...m3New1Table,
+          ...m4New2Tables,
+        ]) {
           const row = tableByName.get(name);
-          assert.ok(row, `Missing expected aligned/M1/M2/M3 table public.${name}`);
+          assert.ok(row, `Missing expected aligned/M1/M2/M3/M4 table public.${name}`);
           assert.equal(row.table_owner, "postgres", `public.${name} must be owned by postgres`);
           assert.equal(row.relrowsecurity, true, `public.${name} must enable RLS`);
           assert.equal(row.relforcerowsecurity, false, `public.${name} must keep FORCE RLS false`);
@@ -1713,8 +1720,8 @@ test(
           }
         }
 
-        // Exact M1 hour + M2 + M3 table ACL masks (authenticated SELECT only; zero service_role/anon/PUBLIC)
-        for (const name of [...m1New2Tables, ...m2New4Tables, ...m3New1Table]) {
+        // Exact M1 hour + M2 + M3 + M4 table ACL masks (authenticated SELECT only; zero service_role/anon/PUBLIC)
+        for (const name of [...m1New2Tables, ...m2New4Tables, ...m3New1Table, ...m4New2Tables]) {
           const row = tableByName.get(name);
           const acls = row.non_owner_acls;
           assert.deepEqual(
@@ -2326,6 +2333,72 @@ test(
         for (const trg of trgResM3.rows) {
           assert.equal(trg.tgenabled, "O", `M3 trigger ${trg.tgname} must stay enabled ('O')`);
           assert.equal(trg.fn_owner, "postgres", `M3 trigger ${trg.tgname} owner must be postgres`);
+        }
+
+        // 7 M4 routines (#53) owned by postgres with search_path='', PUBLIC/anon revoked & exact grants
+        const m4Routines7Spec = [
+          { name: "seed_repair_checklist", secdef: true, auth: true, sr: false },
+          { name: "update_repair_checklist_item", secdef: true, auth: true, sr: false },
+          { name: "add_custom_checklist_item", secdef: true, auth: true, sr: false },
+          { name: "get_repair_checklist", secdef: true, auth: true, sr: false },
+          { name: "complete_repair", secdef: true, auth: true, sr: false },
+          { name: "reset_demo_data", secdef: true, auth: true, sr: true },
+          { name: "delete_user_account", secdef: true, auth: true, sr: true },
+        ];
+        const procResM4 = await master.query(
+          `SELECT
+             p.proname,
+             r.rolname AS fn_owner,
+             p.prosecdef,
+             p.proconfig,
+             pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_exec,
+             EXISTS (
+               SELECT 1 FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
+               WHERE a.grantee = 0
+             ) AS public_exec,
+             pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_exec,
+             pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE') AS sr_exec,
+             COALESCE(
+               (SELECT pg_catalog.jsonb_agg(DISTINCT g.rolname)
+                FROM pg_catalog.aclexplode(COALESCE(p.proacl, ARRAY[]::aclitem[])) a
+                JOIN pg_catalog.pg_roles g ON g.oid = a.grantor
+                WHERE a.grantee <> p.proowner),
+               '[]'::jsonb
+             ) AS acl_grantors
+           FROM pg_catalog.pg_proc p
+           JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+           JOIN pg_catalog.pg_roles r ON r.oid = p.proowner
+           WHERE n.nspname = 'public'
+             AND p.proname = ANY($1::text[])
+           ORDER BY p.proname;`,
+          [m4Routines7Spec.map((s) => s.name)],
+        );
+        assert.equal(
+          procResM4.rows.length,
+          7,
+          "All 7 M4 (#53) routines must exist in public schema",
+        );
+        for (const spec of m4Routines7Spec) {
+          const fn = procResM4.rows.find((row) => row.proname === spec.name);
+          assert.ok(fn, `Missing M4 routine ${spec.name}`);
+          assert.equal(fn.fn_owner, "postgres", `${spec.name} must be owned by postgres`);
+          assert.ok(
+            Array.isArray(fn.proconfig) &&
+              fn.proconfig.some((e) => e === 'search_path=""' || e === "search_path="),
+            `${spec.name} must pin SET search_path = ''`,
+          );
+          assert.equal(fn.prosecdef, spec.secdef, `${spec.name} prosecdef mismatch`);
+          assert.equal(fn.anon_exec, false, `anon must lack EXECUTE on ${spec.name}`);
+          assert.equal(fn.public_exec, false, `PUBLIC must lack EXECUTE on ${spec.name}`);
+          if (spec.auth) {
+            assert.equal(fn.auth_exec, true, `authenticated must have EXECUTE on ${spec.name}`);
+          }
+          if (spec.sr) {
+            assert.equal(fn.sr_exec, true, `service_role must have EXECUTE on ${spec.name}`);
+          }
+          for (const g of fn.acl_grantors) {
+            assert.equal(g, "postgres", `${spec.name} non-owner ACL grantor must be postgres`);
+          }
         }
 
         const trgRes = await master.query(

@@ -19,8 +19,7 @@ export const en = {
     technician: "Technician",
     serviceCentre: "Service Centre",
     farmer: "Farmer",
-    offlineBanner:
-      "Offline — your entries are saved on this phone and will sync when signal returns",
+    offlineBanner: "Offline — reconnect to submit changes",
     demoData: "Demo data",
     hrs: "hrs",
     operational: "Operational",

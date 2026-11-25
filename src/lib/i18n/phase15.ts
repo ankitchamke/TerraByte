@@ -222,6 +222,25 @@ export const PHASE15_DICTIONARIES: Record<
           ALL_SEASON: string;
         };
       };
+      checklists: {
+        sectionTitle: string;
+        sectionSubtitle: string;
+        progressSummary: string;
+        mandatoryTag: string;
+        optionalTag: string;
+        attentionBadge: string;
+        replacedBadge: string;
+        notesLabel: string;
+        emptyNotice: string;
+        allMandatoryComplete: string;
+        stateLabels: {
+          PENDING: string;
+          PASS: string;
+          ATTENTION_NEEDED: string;
+          REPLACED: string;
+          NOT_APPLICABLE: string;
+        };
+      };
     };
   }
 > = {
@@ -467,6 +486,26 @@ export const PHASE15_DICTIONARIES: Record<
           MID_SEASON: "Mid-Season / Monsoon",
           HARVEST_PRE_RABI: "Harvest & Pre-Rabi",
           ALL_SEASON: "All-Season",
+        },
+      },
+      checklists: {
+        sectionTitle: "Technician Inspection Checklist",
+        sectionSubtitle: "Live itemized verification status recorded for this repair.",
+        progressSummary:
+          "{{completed}} of {{total}} checks reviewed ({{requiredCompleted}} / {{requiredTotal}} mandatory)",
+        mandatoryTag: "Mandatory",
+        optionalTag: "Optional",
+        attentionBadge: "{{count}} flagged for attention",
+        replacedBadge: "{{count}} replaced",
+        notesLabel: "Technician note",
+        emptyNotice: "No structured checklist items attached to this repair yet.",
+        allMandatoryComplete: "All mandatory inspection items checked",
+        stateLabels: {
+          PENDING: "Pending",
+          PASS: "Passed",
+          ATTENTION_NEEDED: "Attention Needed",
+          REPLACED: "Replaced",
+          NOT_APPLICABLE: "Not Applicable",
         },
       },
     },
@@ -715,6 +754,26 @@ export const PHASE15_DICTIONARIES: Record<
           ALL_SEASON: "सभी मौसम",
         },
       },
+      checklists: {
+        sectionTitle: "तकनीशियन जांच सूची (चेकलिस्ट)",
+        sectionSubtitle: "इस मरम्मत के लिए दर्ज की गई लाइव क्रमवार जांच स्थिति।",
+        progressSummary:
+          "{{total}} में से {{completed}} जांच पूर्ण ({{requiredTotal}} में से {{requiredCompleted}} अनिवार्य)",
+        mandatoryTag: "अनिवार्य",
+        optionalTag: "वैकल्पिक",
+        attentionBadge: "{{count}} पर ध्यान आवश्यक",
+        replacedBadge: "{{count}} बदला गया",
+        notesLabel: "तकनीशियन टिप्पणी",
+        emptyNotice: "इस मरम्मत के लिए अभी कोई जांच सूची नहीं जोड़ी गई है।",
+        allMandatoryComplete: "सभी अनिवार्य जांच बिंदु पूर्ण हो चुके हैं",
+        stateLabels: {
+          PENDING: "लंबित",
+          PASS: "सही (पास)",
+          ATTENTION_NEEDED: "ध्यान आवश्यक",
+          REPLACED: "बदला गया",
+          NOT_APPLICABLE: "लागू नहीं",
+        },
+      },
     },
   },
   mr: {
@@ -958,6 +1017,26 @@ export const PHASE15_DICTIONARIES: Record<
           MID_SEASON: "हंगाम मध्य / पावसाळा",
           HARVEST_PRE_RABI: "कापणी व रब्बी-पूर्व",
           ALL_SEASON: "सर्व हंगाम",
+        },
+      },
+      checklists: {
+        sectionTitle: "तंत्रज्ञ तपासणी यादी (चेकलिस्ट)",
+        sectionSubtitle: "या दुरुस्तीसाठी नोंदवलेली थेट मुद्दा-निहाय तपासणी स्थिती.",
+        progressSummary:
+          "{{total}} पैकी {{completed}} तपासण्या पूर्ण ({{requiredTotal}} पैकी {{requiredCompleted}} अनिवार्य)",
+        mandatoryTag: "अनिवार्य",
+        optionalTag: "पर्यायी",
+        attentionBadge: "{{count}} मुद्द्यांवर लक्ष आवश्यक",
+        replacedBadge: "{{count}} भाग बदलले",
+        notesLabel: "तंत्रज्ञ टीप",
+        emptyNotice: "या दुरुस्तीसाठी अद्याप कोणतीही तपासणी यादी जोडलेली नाही.",
+        allMandatoryComplete: "सर्व अनिवार्य तपासणी मुद्दे पूर्ण झाले आहेत",
+        stateLabels: {
+          PENDING: "प्रलंबित",
+          PASS: "योग्य (पास)",
+          ATTENTION_NEEDED: "लक्ष आवश्यक",
+          REPLACED: "बदलले",
+          NOT_APPLICABLE: "लागू नाही",
         },
       },
     },

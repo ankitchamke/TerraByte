@@ -75,6 +75,8 @@ import {
 } from "@/lib/services/technicians";
 import { VerifiedReviewSection } from "@/components/reviews/VerifiedReviewSection";
 import { FarmerHandoverCard } from "@/components/handover/farmer-handover-card";
+import { FarmerChecklistSummaryCard } from "@/components/checklists/farmer-checklist-summary";
+import { fetchRepairChecklist, type RepairChecklistItemRow } from "@/lib/services/checklists";
 import {
   ago,
   fmtTime,
@@ -180,6 +182,7 @@ function RepairHub() {
   const [cancellationError, setCancellationError] = useState<string | null>(null);
   const [assigningTechId, setAssigningTechId] = useState<string | null>(null);
   const [dispatchLocation, setDispatchLocation] = useState<RepairDispatchLocation | null>(null);
+  const [checklistItems, setChecklistItems] = useState<RepairChecklistItemRow[]>([]);
 
   // Workshop drop-off state (Phase 14 M4)
   const [facilityDetail, setFacilityDetail] = useState<{
@@ -315,6 +318,7 @@ function RepairHub() {
         eligibleTechsData,
         versionsData,
         dispatchLocData,
+        checklistData,
       ] = await Promise.all([
         getQuotesForRepair(repairData.id).catch(() => []),
         getRepairNotes(repairData.id).catch(() => []),
@@ -326,6 +330,9 @@ function RepairHub() {
           : Promise.resolve([]),
         getQuoteVersions(repairData.id).catch(() => []),
         getRepairDispatchLocation(repairData.id).catch(() => null),
+        isUuid(repairData.id)
+          ? fetchRepairChecklist(repairData.id).catch(() => [])
+          : Promise.resolve([]),
       ]);
 
       setQuotes(quotesData);
@@ -334,6 +341,7 @@ function RepairHub() {
       setAssignedTech(assignedTechData);
       setEligibleTechs(eligibleTechsData);
       setDispatchLocation(dispatchLocData);
+      setChecklistItems(checklistData);
 
       // Fetch workshop drop-off facility and bay reservation details
       if (repairData.delivery_mode === "WORKSHOP_DROPOFF" && repairData.facility_id) {
@@ -788,6 +796,8 @@ function RepairHub() {
           )}
         </Card>
       )}
+
+      {checklistItems.length > 0 && <FarmerChecklistSummaryCard items={checklistItems} />}
 
       {r.status === "CANCELLATION_REQUESTED" && (
         <section className="overflow-hidden rounded-2xl border-2 border-warning bg-card">

@@ -24,7 +24,17 @@ import {
   Wrench,
 } from "lucide-react";
 import { toast } from "sonner";
-import { actions, ago, FARMER_LABEL, resetDemo, STAFF_LABEL, useTB, type Repair, type RepairStatus, type Role } from "@/lib/tb-store";
+import {
+  actions,
+  ago,
+  FARMER_LABEL,
+  resetDemo,
+  STAFF_LABEL,
+  useTB,
+  type Repair,
+  type RepairStatus,
+  type Role,
+} from "@/lib/tb-store";
 import { homeFor, refreshProfile, signOut, useAuth, type AppRole } from "@/lib/auth";
 import {
   getNotificationCategory,
@@ -62,7 +72,8 @@ function getCategoryBadgeConfig(category: NotificationCategory) {
       return {
         label: "Quote",
         Icon: FileText,
-        badgeClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+        badgeClass:
+          "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
       };
     case "Parts":
       return {
@@ -86,7 +97,8 @@ function getCategoryBadgeConfig(category: NotificationCategory) {
       return {
         label: "Account",
         Icon: ShieldCheck,
-        badgeClass: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+        badgeClass:
+          "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
       };
     case "Assignment":
       return {
@@ -109,7 +121,12 @@ function getCategoryBadgeConfig(category: NotificationCategory) {
   }
 }
 export { ImageLightbox, ClickableImage } from "./image-lightbox";
-export { formatEtaDateTime, toDateTimeLocalString, valueToDateTimeLocal, getEtaPresets } from "@/lib/date-utils";
+export {
+  formatEtaDateTime,
+  toDateTimeLocalString,
+  valueToDateTimeLocal,
+  getEtaPresets,
+} from "@/lib/date-utils";
 export { DateTimePicker } from "./date-time-picker";
 
 export function useOnline() {
@@ -117,21 +134,37 @@ export function useOnline() {
   useEffect(() => {
     const u = () => setOn(navigator.onLine);
     u();
-    window.addEventListener("online", u); window.addEventListener("offline", u);
-    return () => { window.removeEventListener("online", u); window.removeEventListener("offline", u); };
+    window.addEventListener("online", u);
+    window.addEventListener("offline", u);
+    return () => {
+      window.removeEventListener("online", u);
+      window.removeEventListener("offline", u);
+    };
   }, []);
   return on;
 }
 
 /** Demo persona each authenticated role is bound to, so the existing demo workflow data still renders. */
 const PERSONA: Record<Role, string> = { farmer: "f1", technician: "t1", admin: "admin" };
-const APP_ROLE: Record<Role, AppRole> = { farmer: "farmer", technician: "technician", admin: "service_centre" };
+const APP_ROLE: Record<Role, AppRole> = {
+  farmer: "farmer",
+  technician: "technician",
+  admin: "service_centre",
+};
 
 /**
  * UX-level guard. Real authorization is enforced by database row-level security;
  * the role always comes from the authenticated profile row, never from local state.
  */
-export function RoleGuard({ role, children, allowUnverified }: { role: Role; children: ReactNode; allowUnverified?: boolean }) {
+export function RoleGuard({
+  role,
+  children,
+  allowUnverified,
+}: {
+  role: Role;
+  children: ReactNode;
+  allowUnverified?: boolean;
+}) {
   const { ready, userId, emailConfirmed, profile, profileError } = useAuth();
   const s = useTB();
   const nav = useNavigate();
@@ -170,14 +203,17 @@ export function RoleGuard({ role, children, allowUnverified }: { role: Role; chi
   }, [target, loc.pathname, nav]);
 
   if (!ready || (target && target !== loc.pathname)) {
-    return <div className="grid min-h-screen place-items-center text-muted-foreground">Loading…</div>;
+    return (
+      <div className="grid min-h-screen place-items-center text-muted-foreground">Loading…</div>
+    );
   }
   if (!isPending && sessionRole !== role && ok) {
-    return <div className="grid min-h-screen place-items-center text-muted-foreground">Loading…</div>;
+    return (
+      <div className="grid min-h-screen place-items-center text-muted-foreground">Loading…</div>
+    );
   }
   return <>{children}</>;
 }
-
 
 export function DemoTag({ className }: { className?: string }) {
   const { email } = useAuth();
@@ -187,7 +223,7 @@ export function DemoTag({ className }: { className?: string }) {
     <span
       className={cn(
         "inline-flex items-center rounded-sm border border-dashed border-current px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider opacity-70",
-        className
+        className,
       )}
     >
       Demo data
@@ -195,7 +231,15 @@ export function DemoTag({ className }: { className?: string }) {
   );
 }
 
-export function Shell({ role, children, wide }: { role: Role; children: ReactNode; wide?: boolean }) {
+export function Shell({
+  role,
+  children,
+  wide,
+}: {
+  role: Role;
+  children: ReactNode;
+  wide?: boolean;
+}) {
   const s = useTB();
   const { profile, email, userId } = useAuth();
   const { t } = useTranslation();
@@ -226,6 +270,8 @@ export function Shell({ role, children, wide }: { role: Role; children: ReactNod
 
       // 2. Synchronize in-memory / localStorage demo store ONLY after database confirmed success
       resetDemo();
+      const { clearAllOfflineUserData } = await import("@/lib/offline/read-cache");
+      await clearAllOfflineUserData().catch(() => {});
 
       // 3. Refresh authenticated profile from database
       await refreshProfile().catch(() => {});
@@ -334,7 +380,7 @@ export function Shell({ role, children, wide }: { role: Role; children: ReactNod
           },
           () => {
             void fetchNotifications();
-          }
+          },
         )
         .subscribe();
     } catch (channelErr) {
@@ -378,13 +424,17 @@ export function Shell({ role, children, wide }: { role: Role; children: ReactNod
     }
   };
 
-  const handleNotificationClick = async (notif: { id: string; link?: string | null; isRead?: boolean }) => {
+  const handleNotificationClick = async (notif: {
+    id: string;
+    link?: string | null;
+    isRead?: boolean;
+  }) => {
     if (!notif.link) {
       if (!notif.isRead) {
         try {
           await markNotificationAsRead(notif.id);
           setNotifications((prev) =>
-            prev.map((item) => (item.id === notif.id ? { ...item, is_read: true } : item))
+            prev.map((item) => (item.id === notif.id ? { ...item, is_read: true } : item)),
           );
         } catch (err: any) {
           console.warn("[TerraByte] Failed to mark notification as read:", err);
@@ -398,7 +448,7 @@ export function Shell({ role, children, wide }: { role: Role; children: ReactNod
       try {
         await markNotificationAsRead(notif.id);
         setNotifications((prev) =>
-          prev.map((item) => (item.id === notif.id ? { ...item, is_read: true } : item))
+          prev.map((item) => (item.id === notif.id ? { ...item, is_read: true } : item)),
         );
       } catch (err: any) {
         console.warn("[TerraByte] Failed to mark notification as read:", err);
@@ -429,18 +479,36 @@ export function Shell({ role, children, wide }: { role: Role; children: ReactNod
     <div className="min-h-screen bg-background">
       {!online && (
         <div className="sticky top-0 z-50 flex items-center justify-center gap-2 bg-warning px-4 py-2 text-sm font-semibold text-warning-foreground">
-          <WifiOff className="h-4 w-4" /> {role === "farmer" ? t("common.offlineBanner") : "Offline — your entries are saved on this phone and will sync when signal returns"}
+          <WifiOff className="h-4 w-4 shrink-0" />{" "}
+          {role === "farmer"
+            ? t("common.offlineBanner")
+            : role === "technician"
+              ? "Offline read cache active — viewing saved assigned jobs (queued sync coming in M5)"
+              : "Offline — reconnect to submit changes"}
         </div>
       )}
       <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur">
-        <div className={cn("mx-auto flex h-16 items-center gap-3 px-4", wide ? "max-w-7xl" : "max-w-3xl")}>
+        <div
+          className={cn(
+            "mx-auto flex h-16 items-center gap-3 px-4",
+            wide ? "max-w-7xl" : "max-w-3xl",
+          )}
+        >
           <Link to={home} className="flex min-w-0 items-center gap-2">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
-              {role === "technician" ? <Wrench className="h-5 w-5" /> : role === "admin" ? <Radio className="h-5 w-5" /> : <Tractor className="h-5 w-5" />}
+              {role === "technician" ? (
+                <Wrench className="h-5 w-5" />
+              ) : role === "admin" ? (
+                <Radio className="h-5 w-5" />
+              ) : (
+                <Tractor className="h-5 w-5" />
+              )}
             </span>
             <span className="min-w-0">
               <span className="block font-display text-lg font-bold leading-none">TerraByte</span>
-              <span className="block truncate text-xs text-muted-foreground">{role === "farmer" ? farmerDisplayName : who}</span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {role === "farmer" ? farmerDisplayName : who}
+              </span>
             </span>
           </Link>
           {typeof window !== "undefined" && sessionStorage.getItem("tb_demo_origin") === "home" && (
@@ -517,7 +585,9 @@ export function Shell({ role, children, wide }: { role: Role; children: ReactNod
                           <Bell className="h-5 w-5 opacity-60" />
                         </div>
                         <p className="text-sm font-semibold text-foreground">No notifications</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">You're all caught up.</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          You're all caught up.
+                        </p>
                       </div>
                     )}
                     {notifications.map((n) => {
@@ -551,14 +621,14 @@ export function Shell({ role, children, wide }: { role: Role; children: ReactNod
                             isActionable ? "cursor-pointer hover:bg-muted/60" : "cursor-default",
                             !n.is_read
                               ? "bg-primary/[0.04]"
-                              : "bg-transparent opacity-85 hover:opacity-100"
+                              : "bg-transparent opacity-85 hover:opacity-100",
                           )}
                         >
                           <div className="mb-1.5 flex items-center justify-between gap-2">
                             <span
                               className={cn(
                                 "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold tracking-wider uppercase",
-                                cat.badgeClass
+                                cat.badgeClass,
                               )}
                             >
                               <cat.Icon className="h-3 w-3" />
@@ -581,7 +651,7 @@ export function Shell({ role, children, wide }: { role: Role; children: ReactNod
                               "text-xs leading-relaxed",
                               !n.is_read
                                 ? "font-semibold text-foreground"
-                                : "font-normal text-muted-foreground"
+                                : "font-normal text-muted-foreground",
                             )}
                           >
                             {n.notification_text}
@@ -617,7 +687,9 @@ export function Shell({ role, children, wide }: { role: Role; children: ReactNod
               aria-label="Sign out"
               title="Sign out"
               onClick={() => {
-                const isDemoOrigin = typeof window !== "undefined" && sessionStorage.getItem("tb_demo_origin") === "home";
+                const isDemoOrigin =
+                  typeof window !== "undefined" &&
+                  sessionStorage.getItem("tb_demo_origin") === "home";
                 if (typeof window !== "undefined") sessionStorage.removeItem("tb_demo_origin");
                 actions.logout();
                 void signOut().then(() => nav({ to: isDemoOrigin ? "/" : "/login" }));
@@ -651,12 +723,15 @@ export function Shell({ role, children, wide }: { role: Role; children: ReactNod
                   <AlertDialogTitle className="font-display text-lg font-bold text-foreground">
                     Reset demo data?
                   </AlertDialogTitle>
-                  <p className="text-xs text-muted-foreground">TerraByte Demonstration Environment</p>
+                  <p className="text-xs text-muted-foreground">
+                    TerraByte Demonstration Environment
+                  </p>
                 </div>
               </div>
               <AlertDialogDescription className="text-xs text-muted-foreground space-y-2 pt-1 text-left leading-relaxed">
                 <span className="block">
-                  This will clear demo repair tickets, quotes, parts requisitions, and audit logs. Balasaheb's 3 tractors are restored to Operational and Nagpur Service Centre depot stock is reset to the 5 canonical parts.
+                  This will clear demo repair tickets, quotes, parts requisitions, and audit logs.
+                  Balasaheb's 3 tractors are restored to Operational and Nagpur Service Centre depot stock is reset to the 5 canonical parts.
                 </span>
                 <span className="block">
                   Any newly created demo records will be removed. Real user data and other service centres are not affected.
@@ -690,7 +765,7 @@ export function Shell({ role, children, wide }: { role: Role; children: ReactNod
                 disabled={resetBusy}
                 onClick={handleExecuteReset}
                 className={cn(
-                  "inline-flex items-center justify-center gap-2 rounded-lg bg-destructive px-4 py-2 text-xs font-semibold text-destructive-foreground hover:bg-destructive/90 transition-colors disabled:opacity-50 h-11 sm:h-9 w-full sm:w-auto min-h-[44px] sm:min-h-0"
+                  "inline-flex items-center justify-center gap-2 rounded-lg bg-destructive px-4 py-2 text-xs font-semibold text-destructive-foreground hover:bg-destructive/90 transition-colors disabled:opacity-50 h-11 sm:h-9 w-full sm:w-auto min-h-[44px] sm:min-h-0",
                 )}
               >
                 {resetBusy ? (
@@ -710,7 +785,12 @@ export function Shell({ role, children, wide }: { role: Role; children: ReactNod
         </AlertDialog>
       )}
 
-      <main key={resetKey} className={cn("mx-auto px-4 pb-24 pt-6", wide ? "max-w-7xl" : "max-w-3xl")}>{children}</main>
+      <main
+        key={resetKey}
+        className={cn("mx-auto px-4 pb-24 pt-6", wide ? "max-w-7xl" : "max-w-3xl")}
+      >
+        {children}
+      </main>
     </div>
   );
 }
@@ -730,7 +810,10 @@ export function StatusPill({
   r,
   audience,
 }: {
-  r: Pick<Repair, "status" | "testing"> & { technicianId?: string | null; technician_id?: string | null };
+  r: Pick<Repair, "status" | "testing"> & {
+    technicianId?: string | null;
+    technician_id?: string | null;
+  };
   audience: "farmer" | "staff";
 }) {
   const { t } = useTranslation();
@@ -754,7 +837,7 @@ export function StatusPill({
     <span
       className={cn(
         "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold",
-        toneClass
+        toneClass,
       )}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current" />
@@ -763,23 +846,39 @@ export function StatusPill({
   );
 }
 
-export const STEPS = ["Request Sent", "Technician Assigned", "Quote Ready", "Quote Approved", "Repair in Progress", "Testing", "Repaired"];
+export const STEPS = [
+  "Request Sent",
+  "Technician Assigned",
+  "Quote Ready",
+  "Quote Approved",
+  "Repair in Progress",
+  "Testing",
+  "Repaired",
+];
 export function stepIndex(r: Repair | any) {
   const effectiveStatus =
     r.status === "CANCELLATION_REQUESTED"
-      ? (r.cancellation_previous_status || r.cancellationPreviousStatus || "ACCEPTED")
-      : (r.status === "CANCELLED"
-        ? (r.cancellation_previous_status || r.cancellationPreviousStatus || "REQUESTED")
-        : r.status);
+      ? r.cancellation_previous_status || r.cancellationPreviousStatus || "ACCEPTED"
+      : r.status === "CANCELLED"
+        ? r.cancellation_previous_status || r.cancellationPreviousStatus || "REQUESTED"
+        : r.status;
 
   switch (effectiveStatus) {
-    case "REQUESTED": return (r.technicianId || r.technician_id) ? 0 : 0;
-    case "ACCEPTED": return 1;
-    case "QUOTE_PENDING": case "QUOTE_REVISED": return 2;
-    case "IN_PROGRESS": return (r.testing || r.is_testing) ? 5 : 4;
-    case "WAITING_FOR_PARTS": return 4;
-    case "COMPLETED": return 6;
-    default: return 0;
+    case "REQUESTED":
+      return r.technicianId || r.technician_id ? 0 : 0;
+    case "ACCEPTED":
+      return 1;
+    case "QUOTE_PENDING":
+    case "QUOTE_REVISED":
+      return 2;
+    case "IN_PROGRESS":
+      return r.testing || r.is_testing ? 5 : 4;
+    case "WAITING_FOR_PARTS":
+      return 4;
+    case "COMPLETED":
+      return 6;
+    default:
+      return 0;
   }
 }
 export function Stepper({ r }: { r: Repair | any }) {
@@ -806,13 +905,39 @@ export function Stepper({ r }: { r: Repair | any }) {
         const localizedLabel = stepLabels[k] || s;
         return (
           <li key={s} className="relative flex gap-3 pb-4 last:pb-0">
-            {k < STEPS.length - 1 && <span className={cn("absolute left-[13px] top-7 h-[calc(100%-20px)] w-0.5", k < i ? "bg-primary" : "bg-border")} />}
-            <span className={cn("relative z-10 grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 text-xs font-bold",
-              done ? "border-primary bg-primary text-primary-foreground" : cur ? (paused || onHold ? "border-warning bg-warning text-warning-foreground animate-pulse" : "border-primary bg-background text-primary ring-4 ring-primary/20") : "border-border bg-background text-muted-foreground")}>
+            {k < STEPS.length - 1 && (
+              <span
+                className={cn(
+                  "absolute left-[13px] top-7 h-[calc(100%-20px)] w-0.5",
+                  k < i ? "bg-primary" : "bg-border",
+                )}
+              />
+            )}
+            <span
+              className={cn(
+                "relative z-10 grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 text-xs font-bold",
+                done
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : cur
+                    ? paused || onHold
+                      ? "border-warning bg-warning text-warning-foreground animate-pulse"
+                      : "border-primary bg-background text-primary ring-4 ring-primary/20"
+                    : "border-border bg-background text-muted-foreground",
+              )}
+            >
               {done ? <Check className="h-4 w-4" /> : k + 1}
             </span>
-            <span className={cn("pt-0.5 text-sm", cur ? "font-bold" : done ? "font-medium" : "text-muted-foreground")}>
-              {cur && paused ? t("statuses.waiting_for_parts") : cur && onHold ? "Cancellation Pending Review" : localizedLabel}
+            <span
+              className={cn(
+                "pt-0.5 text-sm",
+                cur ? "font-bold" : done ? "font-medium" : "text-muted-foreground",
+              )}
+            >
+              {cur && paused
+                ? t("statuses.waiting_for_parts")
+                : cur && onHold
+                  ? "Cancellation Pending Review"
+                  : localizedLabel}
             </span>
           </li>
         );
@@ -859,19 +984,40 @@ export function CallButton({
 }
 
 export function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return <section className={cn("rounded-2xl border border-border bg-card p-5 text-card-foreground", className)}>{children}</section>;
+  return (
+    <section
+      className={cn("rounded-2xl border border-border bg-card p-5 text-card-foreground", className)}
+    >
+      {children}
+    </section>
+  );
 }
 export function Label({ children, className }: { children: ReactNode; className?: string }) {
-  return <p className={cn("mb-1 font-mono text-[11px] uppercase tracking-widest text-muted-foreground", className)}>{children}</p>;
+  return (
+    <p
+      className={cn(
+        "mb-1 font-mono text-[11px] uppercase tracking-widest text-muted-foreground",
+        className,
+      )}
+    >
+      {children}
+    </p>
+  );
 }
 export const btn = {
-  primary: "inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-primary px-5 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-40",
-  secondary: "inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 font-semibold text-foreground hover:bg-muted disabled:opacity-40",
-  urgent: "inline-flex h-14 items-center justify-center gap-2 rounded-xl bg-destructive px-5 text-lg font-bold text-destructive-foreground hover:bg-destructive/90",
-  ghost: "inline-flex h-12 items-center justify-center gap-2 rounded-xl border-2 border-border bg-card px-4 font-semibold hover:bg-muted disabled:opacity-40",
-  amber: "inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-accent px-5 font-semibold text-accent-foreground hover:bg-accent/90",
+  primary:
+    "inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-primary px-5 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-40",
+  secondary:
+    "inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 font-semibold text-foreground hover:bg-muted disabled:opacity-40",
+  urgent:
+    "inline-flex h-14 items-center justify-center gap-2 rounded-xl bg-destructive px-5 text-lg font-bold text-destructive-foreground hover:bg-destructive/90",
+  ghost:
+    "inline-flex h-12 items-center justify-center gap-2 rounded-xl border-2 border-border bg-card px-4 font-semibold hover:bg-muted disabled:opacity-40",
+  amber:
+    "inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-accent px-5 font-semibold text-accent-foreground hover:bg-accent/90",
 };
-export const input = "w-full rounded-xl border-2 border-input bg-background px-3 py-3 text-base outline-none focus:border-primary";
+export const input =
+  "w-full rounded-xl border-2 border-input bg-background px-3 py-3 text-base outline-none focus:border-primary";
 
 export interface ContextualBackProps {
   to: string;
@@ -885,7 +1031,7 @@ export function ContextualBack({ to, label, className }: ContextualBackProps) {
       to={to as any}
       className={cn(
         "inline-flex h-10 items-center gap-1 text-sm font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg transition-colors",
-        className
+        className,
       )}
     >
       <ArrowLeft className="h-4 w-4" /> {label}

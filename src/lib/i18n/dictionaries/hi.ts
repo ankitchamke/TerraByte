@@ -21,8 +21,7 @@ export const hi: TranslationDictionary = {
     technician: "कारीगर (मैकेनिक)",
     serviceCentre: "सेवा केंद्र",
     farmer: "किसान",
-    offlineBanner:
-      "ऑफ़लाइन — आपकी प्रविष्टियां इस फोन में सुरक्षित हैं और नेटवर्क आने पर अपने आप सिंक हो जाएंगी",
+    offlineBanner: "ऑफ़लाइन — बदलाव जमा करने के लिए कृपया फिर से नेटवर्क से जुड़ें",
     demoData: "डेमो डेटा",
     hrs: "घंटे",
     operational: "चालू स्थिति",

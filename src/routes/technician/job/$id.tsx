@@ -32,6 +32,7 @@ import {
   input,
   Label,
   StatusPill,
+  useOnline,
 } from "@/components/tb";
 import { fileToSmallDataUrl } from "@/lib/image";
 import {
@@ -76,10 +77,7 @@ import {
   getRepairNotes,
   type RepairNoteWithAuthor,
 } from "@/lib/services/repair-notes";
-import {
-  recordEquipmentHours,
-  requestEquipmentHourCorrection,
-} from "@/lib/services/equipment";
+import { recordEquipmentHours, requestEquipmentHourCorrection } from "@/lib/services/equipment";
 import { useTranslation } from "@/lib/i18n";
 import { QuoteComparison } from "@/components/quote-comparison";
 import { RepairChat } from "@/components/repair-chat";
@@ -105,6 +103,22 @@ import {
 } from "@/lib/services/quotes";
 import { LoadTestWorkbench } from "@/components/handover/load-test-workbench";
 import { TechnicianHandoverCard } from "@/components/handover/technician-handover-card";
+import { TechnicianChecklistPanel } from "@/components/checklists/technician-checklist-panel";
+import {
+  fetchRepairChecklist,
+  mapChecklistError,
+  summarizeChecklist,
+  type ChecklistSummary,
+  type RepairChecklistItemRow,
+} from "@/lib/services/checklists";
+import { getServiceHistoryForEquipment } from "@/lib/services/service-history";
+import {
+  formatSnapshotAgeLabel,
+  isCacheStale,
+  readTechnicianJobSnapshot,
+  writeTechnicianJobSnapshot,
+  type CachedServiceHistorySummary,
+} from "@/lib/offline/read-cache";
 
 export const Route = createFileRoute("/technician/job/$id")({
   head: () => meta("Job", "Repair job details and actions."),
@@ -160,6 +174,7 @@ function Job() {
   const { t } = useTranslation();
   const { id } = Route.useParams();
   const { profile, ready } = useAuth();
+  const online = useOnline();
   const nav = useNavigate();
   const tb = useTB();
   const hasLoadedRef = useRef(false);
@@ -167,6 +182,9 @@ function Job() {
   const [quotes, setQuotes] = useState<QuoteDetail[]>([]);
   const [quoteVersions, setQuoteVersions] = useState<QuoteVersionDetail[]>([]);
   const [notes, setNotes] = useState<RepairNoteWithAuthor[]>([]);
+  const [checklistItems, setChecklistItems] = useState<RepairChecklistItemRow[]>([]);
+  const [serviceHistoryRows, setServiceHistoryRows] = useState<CachedServiceHistorySummary[]>([]);
+  const [offlineSnapshotAt, setOfflineSnapshotAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [accepting, setAccepting] = useState(false);
@@ -181,8 +199,8 @@ function Job() {
       }
       setError(null);
       let repairData = await getRepairRequestById(id).catch(() => null);
-      if (!repairData) {
-        // Fallback to demo store if it's a demo ticket (e.g. TB-5653 or in-memory ticket)
+      if (!repairData && !isUuid(id)) {
+        // Explicit demo-only fallback for non-UUID legacy demo job IDs (M4-D3 Option 3A)
         const demo = tb.repairs.find((x) => x.id === id || (x as any).jobNumber === id);
         if (demo) {
           const eq = tb.equipment.find((e) => e.id === demo.equipmentId);
@@ -254,24 +272,82 @@ function Job() {
         }
       }
 
+      if (!repairData && isUuid(id) && profile?.id) {
+        const snap = await readTechnicianJobSnapshot(profile.id, id).catch(() => null);
+        if (snap) {
+          setR(snap.repair);
+          setQuotes(snap.quotes);
+          setQuoteVersions(snap.quoteVersions);
+          setNotes(snap.notes);
+          setChecklistItems(snap.checklistItems);
+          setServiceHistoryRows(snap.serviceHistory);
+          setDispatchLocation(snap.dispatchLocation);
+          setPartRequests([]);
+          setOfflineSnapshotAt(snap.cachedAt);
+          hasLoadedRef.current = true;
+          return;
+        }
+      }
+
       if (!repairData) {
         setR(null);
+        setOfflineSnapshotAt(null);
         setError("Repair job not found.");
         return;
       }
-      const [quotesData, notesData, versionsData, dispatchLocData, reqsData] = await Promise.all([
+      const [
+        quotesData,
+        notesData,
+        versionsData,
+        dispatchLocData,
+        reqsData,
+        checklistData,
+        historyData,
+      ] = await Promise.all([
         getQuotesForRepair(repairData.id).catch(() => []),
         getRepairNotes(repairData.id).catch(() => []),
         getQuoteVersions(repairData.id).catch(() => []),
         getRepairDispatchLocation(repairData.id).catch(() => null),
         getRepairPartRequests(repairData.id).catch(() => []),
+        isUuid(repairData.id)
+          ? fetchRepairChecklist(repairData.id).catch(() => [])
+          : Promise.resolve([]),
+        repairData.equipment_id && isUuid(repairData.equipment_id)
+          ? getServiceHistoryForEquipment(repairData.equipment_id).catch(() => [])
+          : Promise.resolve([]),
       ]);
+      const historySummary: CachedServiceHistorySummary[] = (historyData || [])
+        .slice(0, 5)
+        .map((h) => ({
+          id: h.id,
+          service_date: h.service_date,
+          operating_hours: h.operating_hours,
+          service_type: h.service_type,
+          issue_description: h.issue_description,
+          parts_replaced: h.parts_replaced || [],
+          workshop_name: h.workshop_name ?? null,
+        }));
       setR(repairData);
       setQuotes(quotesData);
       setNotes(notesData);
       setQuoteVersions(versionsData);
       setDispatchLocation(dispatchLocData);
       setPartRequests(reqsData);
+      setChecklistItems(checklistData);
+      setServiceHistoryRows(historySummary);
+      setOfflineSnapshotAt(null);
+      if (profile?.id && repairData.technician_id === profile.id && isUuid(repairData.id)) {
+        void writeTechnicianJobSnapshot({
+          profileId: profile.id,
+          repair: repairData,
+          quotes: quotesData,
+          quoteVersions: versionsData,
+          notes: notesData,
+          checklistItems: checklistData,
+          serviceHistory: historySummary,
+          dispatchLocation: dispatchLocData,
+        });
+      }
       hasLoadedRef.current = true;
     } catch (err: any) {
       console.error("[TerraByte] Failed to load job details:", err);
@@ -281,7 +357,7 @@ function Job() {
     } finally {
       setLoading(false);
     }
-  }, [id, tb.repairs, tb.equipment, tb.technicians, tb.farmers]);
+  }, [id, profile?.id, tb.repairs, tb.equipment, tb.technicians, tb.farmers]);
 
   useEffect(() => {
     void loadData();
@@ -357,10 +433,15 @@ function Job() {
   const statusSinceMs = r.status_since ? new Date(r.status_since).getTime() : safeCreatedAtMs;
   const safeStatusSinceMs = isNaN(statusSinceMs) ? safeCreatedAtMs : statusSinceMs;
 
-  const demoRepair = tb.repairs.find(
-    (x) =>
-      x.id === id || (x as any).jobNumber === id || (r && (x.id === r.job_number || x.id === r.id)),
-  );
+  const demoRepair = !isUuid(id)
+    ? tb.repairs.find(
+        (x) =>
+          x.id === id ||
+          (x as any).jobNumber === id ||
+          (r && (x.id === r.job_number || x.id === r.id)),
+      )
+    : undefined;
+  const checklistSummary = summarizeChecklist(checklistItems);
 
   const pendingQuote = quotes.find(
     (q) =>
@@ -475,6 +556,26 @@ function Job() {
         </div>
         <StatusPill r={{ status: r.status, testing: r.is_testing }} audience="staff" />
       </div>
+
+      {offlineSnapshotAt && (
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs",
+            isCacheStale(offlineSnapshotAt)
+              ? "border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+              : "border-border bg-muted/60 text-foreground",
+          )}
+        >
+          <span className="font-semibold">
+            Cached snapshot · {formatSnapshotAgeLabel(offlineSnapshotAt)}
+          </span>
+          <span className="text-muted-foreground">
+            {isCacheStale(offlineSnapshotAt)
+              ? "Snapshot is over 15 minutes old — reconnect for live updates."
+              : "Read-only offline snapshot; interactive updates require signal until M5."}
+          </span>
+        </div>
+      )}
 
       {/* Workshop Drop-Off Delivery Badge & Custody Status (Phase 14 M4) */}
       {r.delivery_mode === "WORKSHOP_DROPOFF" && (
@@ -803,6 +904,45 @@ function Job() {
 
       <AssessmentCard r={adaptedRepair} />
 
+      {isUuid(r.id) && (
+        <TechnicianChecklistPanel
+          repairId={r.id}
+          repairStatus={r.status}
+          requestType={r.request_type}
+          items={checklistItems}
+          isAuthorizedTech={r.technician_id === profile?.id || profile?.role === "service_centre"}
+          online={online}
+          onUpdated={loadData}
+        />
+      )}
+
+      {serviceHistoryRows.length > 0 && (
+        <details className="rounded-2xl border border-border bg-card p-5">
+          <summary className="cursor-pointer font-semibold">
+            Recent machine service history ({serviceHistoryRows.length})
+          </summary>
+          <ul className="mt-3 space-y-2 text-xs">
+            {serviceHistoryRows.map((sh) => (
+              <li
+                key={sh.id}
+                className="rounded-xl border border-border/70 bg-muted/20 p-3 space-y-0.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-foreground">
+                  <span>{sh.service_type}</span>
+                  <span>
+                    {new Date(sh.service_date).toLocaleDateString("en-IN")} ·{" "}
+                    {sh.operating_hours.toLocaleString("en-IN")} hrs
+                  </span>
+                </div>
+                {sh.issue_description && (
+                  <p className="text-muted-foreground">{sh.issue_description}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {/* Visual Defect Diagnostics (Gemini Multimodal AI & Interactive Defect Canvas) */}
       {(Boolean((r.assessment as any)?.visualDiagnostics) || breakdownPhotos.length > 0) && (
         <div className="space-y-2">
@@ -960,6 +1100,7 @@ function Job() {
           realRepair={r}
           notes={notes}
           onUpdate={loadData}
+          checklistSummary={checklistSummary}
           isQuoteApproved={Boolean(approvedQuote)}
           hasPendingParts={
             partRequests.length > 0
@@ -1695,6 +1836,7 @@ interface InProgressProps {
   realRepair?: RepairRequestDetail | null;
   notes: RepairNoteWithAuthor[];
   onUpdate: () => Promise<void>;
+  checklistSummary?: ChecklistSummary;
   isQuoteApproved?: boolean;
   hasPendingParts?: boolean;
 }
@@ -1705,6 +1847,7 @@ function InProgress({
   realRepair,
   notes,
   onUpdate,
+  checklistSummary,
   isQuoteApproved = true,
   hasPendingParts = false,
 }: InProgressProps) {
@@ -1871,7 +2014,7 @@ function InProgress({
       await onUpdate();
     } catch (err: any) {
       console.error("[TerraByte] Failed to complete repair:", err);
-      toast.error(err?.message || "Failed to complete repair");
+      toast.error(mapChecklistError(err).message || "Failed to complete repair");
     } finally {
       setSubmitting(false);
     }
@@ -2204,6 +2347,17 @@ function InProgress({
               }}
             />
           </label>
+          {checklistSummary && !checklistSummary.allRequiredComplete && (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                {checklistSummary.requiredPending} mandatory inspection checklist{" "}
+                {checklistSummary.requiredPending === 1 ? "item is" : "items are"} still pending.
+                Complete all mandatory items in the checklist above before signing off.
+              </span>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-2">
             <button disabled={submitting} onClick={() => setMode("none")} className={btn.ghost}>
               Cancel
@@ -2212,6 +2366,7 @@ function InProgress({
               disabled={
                 realRepair?.load_test_passed === false ||
                 (!tested && realRepair?.load_test_passed !== true) ||
+                Boolean(checklistSummary && !checklistSummary.allRequiredComplete) ||
                 !final.trim() ||
                 submitting
               }

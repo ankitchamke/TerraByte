@@ -19,8 +19,14 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Card, DemoTag, StatusPill } from "@/components/tb";
+import { Card, DemoTag, StatusPill, useOnline } from "@/components/tb";
 import { Badge } from "@/components/ui/badge";
+import {
+  formatSnapshotAgeLabel,
+  isCacheStale,
+  readTechnicianJobListSnapshot,
+  writeTechnicianJobListSnapshot,
+} from "@/lib/offline/read-cache";
 import { Button } from "@/components/ui/button";
 import { ago } from "@/lib/tb-store";
 import { useAuth } from "@/lib/auth";
@@ -59,6 +65,7 @@ export const Route = createFileRoute("/technician/")({
 
 function TechHome() {
   const { profile } = useAuth();
+  const online = useOnline();
   const [techProfile, setTechProfile] = useState<VerifiedTechnicianWithProfile | null>(null);
   const [privateProfile, setPrivateProfile] = useState<TechnicianPrivateProfile | null>(null);
   const [repairs, setRepairs] = useState<RepairRequestWithEquipment[]>([]);
@@ -67,6 +74,7 @@ function TechHome() {
   const [available, setAvailable] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [offlineSnapshotAt, setOfflineSnapshotAt] = useState<string | null>(null);
 
   // Workshop governance dialogs state
   const [registerOpen, setRegisterOpen] = useState(false);
@@ -92,6 +100,11 @@ function TechHome() {
       }
       setRepairs(repairsData);
       setFacilities(facilitiesData);
+      setOfflineSnapshotAt(null);
+
+      if (profile?.id) {
+        void writeTechnicianJobListSnapshot(profile.id, repairsData);
+      }
 
       // Fetch private KYC, AI skills profile, and verified reviews
       if (profile?.id) {
@@ -105,6 +118,16 @@ function TechHome() {
 
       hasLoadedRef.current = true;
     } catch (err: unknown) {
+      if (profile?.id && (!online || typeof navigator === "undefined" || !navigator.onLine)) {
+        const cached = await readTechnicianJobListSnapshot(profile.id).catch(() => null);
+        if (cached) {
+          setRepairs(cached.repairs);
+          setOfflineSnapshotAt(cached.cachedAt);
+          setError(null);
+          hasLoadedRef.current = true;
+          return;
+        }
+      }
       const msg = err instanceof Error ? err.message : "Failed to load technician jobs";
       console.error("[TerraByte] Failed to load technician data:", err);
       if (!hasLoadedRef.current) {
@@ -113,7 +136,7 @@ function TechHome() {
     } finally {
       setLoading(false);
     }
-  }, [profile?.id]);
+  }, [profile?.id, online]);
 
   useEffect(() => {
     void loadData();
@@ -211,6 +234,25 @@ function TechHome() {
         </div>
         <DemoTag />
       </div>
+      {offlineSnapshotAt && (
+        <div
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs",
+            isCacheStale(offlineSnapshotAt)
+              ? "border-amber-500/50 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+              : "border-border bg-muted/60 text-foreground",
+          )}
+        >
+          <span className="font-semibold">
+            Cached snapshot · {formatSnapshotAgeLabel(offlineSnapshotAt)}
+          </span>
+          <span className="text-muted-foreground">
+            {isCacheStale(offlineSnapshotAt)
+              ? "Snapshot is over 15 minutes old — reconnect to refresh jobs."
+              : "Showing your saved assigned jobs offline (read-only)."}
+          </span>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2 rounded-2xl bg-muted p-1.5">
         {[true, false].map((v) => (
           <button
@@ -601,9 +643,7 @@ function TechHome() {
           </div>
           <div className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-1">
             <p className="text-xs text-muted-foreground">Verified Reviews</p>
-            <p className="text-xl font-bold font-display text-foreground">
-              {reviews.length}
-            </p>
+            <p className="text-xl font-bold font-display text-foreground">{reviews.length}</p>
           </div>
           <div className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-1 col-span-2 sm:col-span-1">
             <p className="text-xs text-muted-foreground">Repairs Completed</p>
@@ -616,7 +656,8 @@ function TechHome() {
         {/* Reviews List */}
         {reviews.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-            No farmer reviews yet. Once you complete a repair and it is written to the machine's permanent service history, the farmer can submit a verified review here.
+            No farmer reviews yet. Once you complete a repair and it is written to the machine's
+            permanent service history, the farmer can submit a verified review here.
           </div>
         ) : (
           <div className="space-y-3">
@@ -646,10 +687,14 @@ function TechHome() {
                 {(rev.timeliness_rating || rev.quality_rating) && (
                   <div className="flex gap-4 text-[11px] text-muted-foreground">
                     {rev.timeliness_rating && (
-                      <span>Timeliness: <strong>{rev.timeliness_rating}/5</strong></span>
+                      <span>
+                        Timeliness: <strong>{rev.timeliness_rating}/5</strong>
+                      </span>
                     )}
                     {rev.quality_rating && (
-                      <span>Quality: <strong>{rev.quality_rating}/5</strong></span>
+                      <span>
+                        Quality: <strong>{rev.quality_rating}/5</strong>
+                      </span>
                     )}
                   </div>
                 )}

@@ -2011,6 +2011,130 @@ export type Database = {
           },
         ];
       };
+      checklist_templates: {
+        Row: {
+          created_at: string;
+          i18n_key: string;
+          id: string;
+          is_active: boolean;
+          items: Json;
+          maintenance_profile: string;
+          request_type: string;
+          sort_order: number;
+          source_reference: string;
+          source_verified: boolean;
+          template_code: string;
+          title_en: string;
+          updated_at: string;
+        };
+        Insert: {
+          created_at?: string;
+          i18n_key: string;
+          id?: string;
+          is_active?: boolean;
+          items?: Json;
+          maintenance_profile: string;
+          request_type?: string;
+          sort_order?: number;
+          source_reference: string;
+          source_verified?: boolean;
+          template_code: string;
+          title_en: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          i18n_key?: string;
+          id?: string;
+          is_active?: boolean;
+          items?: Json;
+          maintenance_profile?: string;
+          request_type?: string;
+          sort_order?: number;
+          source_reference?: string;
+          source_verified?: boolean;
+          template_code?: string;
+          title_en?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      repair_checklist_items: {
+        Row: {
+          category: string;
+          created_at: string;
+          id: string;
+          is_required: boolean;
+          item_key: string;
+          label: string;
+          last_client_mutation_id: string | null;
+          notes: string | null;
+          repair_request_id: string;
+          sort_order: number;
+          state: string;
+          template_id: string | null;
+          updated_at: string;
+          updated_by: string | null;
+          version: number;
+        };
+        Insert: {
+          category: string;
+          created_at?: string;
+          id?: string;
+          is_required?: boolean;
+          item_key: string;
+          label: string;
+          last_client_mutation_id?: string | null;
+          notes?: string | null;
+          repair_request_id: string;
+          sort_order?: number;
+          state?: string;
+          template_id?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+        };
+        Update: {
+          category?: string;
+          created_at?: string;
+          id?: string;
+          is_required?: boolean;
+          item_key?: string;
+          label?: string;
+          last_client_mutation_id?: string | null;
+          notes?: string | null;
+          repair_request_id?: string;
+          sort_order?: number;
+          state?: string;
+          template_id?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "repair_checklist_items_repair_request_id_fkey";
+            columns: ["repair_request_id"];
+            isOneToOne: false;
+            referencedRelation: "repair_requests";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "repair_checklist_items_template_id_fkey";
+            columns: ["template_id"];
+            isOneToOne: false;
+            referencedRelation: "checklist_templates";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "repair_checklist_items_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       vidarbha_crop_advisories: {
         Row: {
           advisory_code: string;
@@ -2613,6 +2737,38 @@ export type Database = {
           p_preventive_alert_id?: string | null;
         };
         Returns: Json;
+      };
+      seed_repair_checklist: {
+        Args: {
+          p_repair_request_id: string;
+          p_items?: Json | null;
+        };
+        Returns: Database["public"]["Tables"]["repair_checklist_items"]["Row"][];
+      };
+      update_repair_checklist_item: {
+        Args: {
+          p_repair_request_id: string;
+          p_item_key: string;
+          p_state: string;
+          p_notes?: string | null;
+          p_expected_version?: number | null;
+        };
+        Returns: Database["public"]["Tables"]["repair_checklist_items"]["Row"];
+      };
+      add_custom_checklist_item: {
+        Args: {
+          p_repair_request_id: string;
+          p_category: string;
+          p_label: string;
+          p_is_required?: boolean;
+        };
+        Returns: Database["public"]["Tables"]["repair_checklist_items"]["Row"];
+      };
+      get_repair_checklist: {
+        Args: {
+          p_repair_request_id: string;
+        };
+        Returns: Database["public"]["Tables"]["repair_checklist_items"]["Row"][];
       };
     };
     Enums: {

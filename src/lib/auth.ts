@@ -245,5 +245,7 @@ export function homeFor(p: Profile): "/farmer" | "/technician" | "/technician/pe
 
 export async function signOut() {
   actions.logout();
+  const { clearAllOfflineUserData } = await import("@/lib/offline/read-cache");
+  await clearAllOfflineUserData().catch(() => {});
   await supabase.auth.signOut();
 }

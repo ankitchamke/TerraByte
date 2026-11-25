@@ -343,4 +343,7 @@ export async function deleteUserAccount(): Promise<void> {
   ) {
     throw new Error((data as { message?: string }).message || "Failed to delete account.");
   }
+
+  const { clearAllOfflineUserData } = await import("@/lib/offline/read-cache");
+  await clearAllOfflineUserData().catch(() => {});
 }

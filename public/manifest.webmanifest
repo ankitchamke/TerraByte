@@ -1,0 +1,24 @@
+{
+  "name": "TerraByte Field — Agricultural Equipment Care",
+  "short_name": "TerraByte",
+  "description": "Agricultural equipment breakdown triage, preventive care, and technician inspection checklists.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f5ef",
+  "theme_color": "#166534",
+  "icons": [
+    {
+      "src": "/branding/terrabyte-logo-icon-green.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/branding/terrabyte-logo-badge-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

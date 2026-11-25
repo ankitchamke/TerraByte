@@ -45,6 +45,7 @@ export type Database = {
           id: string;
           is_immobile: boolean;
           last_meter_source: string | null;
+          maintenance_profile: string;
           make: string;
           model: string;
           operating_hours: number;
@@ -67,6 +68,7 @@ export type Database = {
           id?: string;
           is_immobile?: boolean;
           last_meter_source?: string | null;
+          maintenance_profile?: string;
           make: string;
           model: string;
           operating_hours?: number;
@@ -89,6 +91,7 @@ export type Database = {
           id?: string;
           is_immobile?: boolean;
           last_meter_source?: string | null;
+          maintenance_profile?: string;
           make?: string;
           model?: string;
           operating_hours?: number;
@@ -1672,6 +1675,311 @@ export type Database = {
           },
         ];
       };
+      external_maintenance_logs: {
+        Row: {
+          created_at: string;
+          equipment_id: string;
+          farmer_id: string;
+          id: string;
+          meter_hours_at_service: number;
+          meter_sync_status: string;
+          provider_note: string | null;
+          rule_id: string | null;
+          service_date: string;
+          verification_status: string;
+          work_summary: string;
+        };
+        Insert: {
+          created_at?: string;
+          equipment_id: string;
+          farmer_id: string;
+          id?: string;
+          meter_hours_at_service: number;
+          meter_sync_status: string;
+          provider_note?: string | null;
+          rule_id?: string | null;
+          service_date: string;
+          verification_status?: string;
+          work_summary: string;
+        };
+        Update: {
+          created_at?: string;
+          equipment_id?: string;
+          farmer_id?: string;
+          id?: string;
+          meter_hours_at_service?: number;
+          meter_sync_status?: string;
+          provider_note?: string | null;
+          rule_id?: string | null;
+          service_date?: string;
+          verification_status?: string;
+          work_summary?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "external_maintenance_logs_equipment_id_fkey";
+            columns: ["equipment_id"];
+            isOneToOne: false;
+            referencedRelation: "equipment";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "external_maintenance_logs_farmer_id_fkey";
+            columns: ["farmer_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "external_maintenance_logs_rule_id_fkey";
+            columns: ["rule_id"];
+            isOneToOne: false;
+            referencedRelation: "preventive_maintenance_rules";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      preventive_alert_states: {
+        Row: {
+          anchor_external_log_id: string | null;
+          anchor_service_history_id: string | null;
+          anchor_source: string;
+          carried_elapsed_hours: number;
+          created_at: string;
+          cycle_anchor_date: string;
+          cycle_anchor_hours: number;
+          equipment_id: string;
+          farmer_id: string;
+          id: string;
+          last_evaluated_at: string;
+          last_notified_severity: string | null;
+          linked_repair_request_id: string | null;
+          resolved_at: string | null;
+          rule_id: string;
+          snooze_note: string | null;
+          snoozed_until: string | null;
+          status: string;
+          target_date: string | null;
+          target_hours: number | null;
+          updated_at: string;
+        };
+        Insert: {
+          anchor_external_log_id?: string | null;
+          anchor_service_history_id?: string | null;
+          anchor_source?: string;
+          carried_elapsed_hours?: number;
+          created_at?: string;
+          cycle_anchor_date: string;
+          cycle_anchor_hours: number;
+          equipment_id: string;
+          farmer_id: string;
+          id?: string;
+          last_evaluated_at?: string;
+          last_notified_severity?: string | null;
+          linked_repair_request_id?: string | null;
+          resolved_at?: string | null;
+          rule_id: string;
+          snooze_note?: string | null;
+          snoozed_until?: string | null;
+          status: string;
+          target_date?: string | null;
+          target_hours?: number | null;
+          updated_at?: string;
+        };
+        Update: {
+          anchor_external_log_id?: string | null;
+          anchor_service_history_id?: string | null;
+          anchor_source?: string;
+          carried_elapsed_hours?: number;
+          created_at?: string;
+          cycle_anchor_date?: string;
+          cycle_anchor_hours?: number;
+          equipment_id?: string;
+          farmer_id?: string;
+          id?: string;
+          last_evaluated_at?: string;
+          last_notified_severity?: string | null;
+          linked_repair_request_id?: string | null;
+          resolved_at?: string | null;
+          rule_id?: string;
+          snooze_note?: string | null;
+          snoozed_until?: string | null;
+          status?: string;
+          target_date?: string | null;
+          target_hours?: number | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "preventive_alert_states_anchor_external_log_id_fkey";
+            columns: ["anchor_external_log_id"];
+            isOneToOne: false;
+            referencedRelation: "external_maintenance_logs";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "preventive_alert_states_anchor_service_history_id_fkey";
+            columns: ["anchor_service_history_id"];
+            isOneToOne: false;
+            referencedRelation: "service_history";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "preventive_alert_states_equipment_id_fkey";
+            columns: ["equipment_id"];
+            isOneToOne: false;
+            referencedRelation: "equipment";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "preventive_alert_states_farmer_id_fkey";
+            columns: ["farmer_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "preventive_alert_states_linked_repair_request_id_fkey";
+            columns: ["linked_repair_request_id"];
+            isOneToOne: false;
+            referencedRelation: "repair_requests";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "preventive_alert_states_rule_id_fkey";
+            columns: ["rule_id"];
+            isOneToOne: false;
+            referencedRelation: "preventive_maintenance_rules";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      preventive_maintenance_rules: {
+        Row: {
+          action_summary_en: string;
+          created_at: string;
+          due_soon_days: number | null;
+          due_soon_hours: number | null;
+          i18n_key: string;
+          id: string;
+          interval_hours: number | null;
+          is_active: boolean;
+          maintenance_profile: string;
+          max_days_fallback: number | null;
+          overdue_grace_days: number | null;
+          overdue_grace_hours: number | null;
+          rule_code: string;
+          season_affinity: string | null;
+          sort_order: number;
+          source_reference: string;
+          source_verified: boolean;
+          title_en: string;
+          updated_at: string;
+        };
+        Insert: {
+          action_summary_en: string;
+          created_at?: string;
+          due_soon_days?: number | null;
+          due_soon_hours?: number | null;
+          i18n_key: string;
+          id?: string;
+          interval_hours?: number | null;
+          is_active?: boolean;
+          maintenance_profile: string;
+          max_days_fallback?: number | null;
+          overdue_grace_days?: number | null;
+          overdue_grace_hours?: number | null;
+          rule_code: string;
+          season_affinity?: string | null;
+          sort_order?: number;
+          source_reference: string;
+          source_verified?: boolean;
+          title_en: string;
+          updated_at?: string;
+        };
+        Update: {
+          action_summary_en?: string;
+          created_at?: string;
+          due_soon_days?: number | null;
+          due_soon_hours?: number | null;
+          i18n_key?: string;
+          id?: string;
+          interval_hours?: number | null;
+          is_active?: boolean;
+          maintenance_profile?: string;
+          max_days_fallback?: number | null;
+          overdue_grace_days?: number | null;
+          overdue_grace_hours?: number | null;
+          rule_code?: string;
+          season_affinity?: string | null;
+          sort_order?: number;
+          source_reference?: string;
+          source_verified?: boolean;
+          title_en?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      vidarbha_crop_advisories: {
+        Row: {
+          advisory_code: string;
+          agronomic_reference: string;
+          agronomic_validated: boolean;
+          applicable_crops: string[];
+          core_peak_month: number | null;
+          created_at: string;
+          end_month: number;
+          i18n_key: string;
+          id: string;
+          is_active: boolean;
+          maintenance_profile: string;
+          priority: number;
+          season_window: string;
+          start_month: number;
+          summary_en: string;
+          title_en: string;
+          updated_at: string;
+        };
+        Insert: {
+          advisory_code: string;
+          agronomic_reference: string;
+          agronomic_validated?: boolean;
+          applicable_crops?: string[];
+          core_peak_month?: number | null;
+          created_at?: string;
+          end_month: number;
+          i18n_key: string;
+          id?: string;
+          is_active?: boolean;
+          maintenance_profile: string;
+          priority?: number;
+          season_window: string;
+          start_month: number;
+          summary_en: string;
+          title_en: string;
+          updated_at?: string;
+        };
+        Update: {
+          advisory_code?: string;
+          agronomic_reference?: string;
+          agronomic_validated?: boolean;
+          applicable_crops?: string[];
+          core_peak_month?: number | null;
+          created_at?: string;
+          end_month?: number;
+          i18n_key?: string;
+          id?: string;
+          is_active?: boolean;
+          maintenance_profile?: string;
+          priority?: number;
+          season_window?: string;
+          start_month?: number;
+          summary_en?: string;
+          title_en?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -2164,6 +2472,45 @@ export type Database = {
           p_reason: string;
         };
         Returns: Database["public"]["Tables"]["repair_requests"]["Row"];
+      };
+      resolve_maintenance_profile: {
+        Args: {
+          p_equipment_type: Database["public"]["Enums"]["equipment_type"];
+          p_maintenance_profile?: string;
+        };
+        Returns: string;
+      };
+      evaluate_equipment_maintenance_alerts: {
+        Args: {
+          p_equipment_id?: string | null;
+        };
+        Returns: Json;
+      };
+      snooze_preventive_alert: {
+        Args: {
+          p_alert_id: string;
+          p_snooze_days?: number;
+          p_reason?: string | null;
+        };
+        Returns: Json;
+      };
+      record_external_maintenance: {
+        Args: {
+          p_equipment_id: string;
+          p_service_date: string;
+          p_meter_hours: number;
+          p_work_summary: string;
+          p_rule_id?: string | null;
+          p_provider_note?: string | null;
+        };
+        Returns: Json;
+      };
+      get_equipment_vidarbha_advisories: {
+        Args: {
+          p_equipment_id: string;
+          p_reference_date?: string;
+        };
+        Returns: Database["public"]["Tables"]["vidarbha_crop_advisories"]["Row"][];
       };
     };
     Enums: {

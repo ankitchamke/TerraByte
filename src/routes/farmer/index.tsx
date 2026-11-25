@@ -5,6 +5,10 @@ import { btn, Card, DemoTag, Label, StatusPill } from "@/components/tb";
 import { useAuth } from "@/lib/auth";
 import { useRepairListRealtime } from "@/hooks/use-repair-realtime";
 import { getFarmerEquipment, type EquipmentRow } from "@/lib/services/equipment";
+import {
+  getFleetDueAlertCounts,
+  type FleetAlertCountSummary,
+} from "@/lib/services/preventive-maintenance";
 import { getFarmerRepairRequests, type RepairRequestWithEquipment } from "@/lib/services/repair-requests";
 import { meta } from "@/lib/seo";
 import { cn } from "@/lib/utils";
@@ -23,6 +27,7 @@ function FarmerHome() {
   const [loadingRepairs, setLoadingRepairs] = useState(true);
   const [equipment, setEquipment] = useState<EquipmentRow[]>([]);
   const [loadingEquipment, setLoadingEquipment] = useState(true);
+  const [dueCounts, setDueCounts] = useState<Record<string, FleetAlertCountSummary>>({});
 
   const fetchRepairs = useCallback(() => {
     if (!farmerId) return;
@@ -45,6 +50,13 @@ function FarmerHome() {
         if (!mounted) return;
         setEquipment(eqData);
         setLoadingEquipment(false);
+        if (eqData.length > 0) {
+          void getFleetDueAlertCounts(eqData.map((item) => item.id))
+            .then((counts) => {
+              if (mounted) setDueCounts(counts);
+            })
+            .catch(() => {});
+        }
       })
       .catch((err) => {
         console.error("Failed to load farmer equipment:", err);
@@ -216,41 +228,56 @@ function FarmerHome() {
           </Card>
         ) : (
           <div className="space-y-2">
-            {equipment.map((e) => (
-              <Link
-                key={e.id}
-                to="/farmer/equipment/$id"
-                params={{ id: e.id }}
-                search={{ from: "home" }}
-                className="flex items-center gap-4 rounded-2xl border border-border bg-card p-4 hover:border-primary/50"
-              >
-                {e.photo_url ? (
-                  <img src={e.photo_url} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />
-                ) : (
-                  <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-muted">
-                    <Tractor className="h-7 w-7 text-muted-foreground" />
-                  </span>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">
-                    {e.make} {e.model}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {t(`equipmentTypes.${e.type}`, e.type)} · {e.year ?? "—"} · {(e.operating_hours ?? 0).toLocaleString("en-IN")} {t("common.hrs")}
-                  </p>
-                </div>
-                <span
-                  className={cn(
-                    "shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold",
-                    e.status === "Operational"
-                      ? "bg-success/15 text-success"
-                      : "bg-destructive/15 text-destructive"
-                  )}
+            {equipment.map((e) => {
+              const dueSummary = dueCounts[e.id];
+              return (
+                <Link
+                  key={e.id}
+                  to="/farmer/equipment/$id"
+                  params={{ id: e.id }}
+                  search={{ from: "home" }}
+                  className="flex items-center gap-4 rounded-2xl border border-border bg-card p-4 hover:border-primary/50"
                 >
-                  {e.status === "Operational" ? t("common.operational") : t("common.broken")}
-                </span>
-              </Link>
-            ))}
+                  {e.photo_url ? (
+                    <img src={e.photo_url} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />
+                  ) : (
+                    <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-muted">
+                      <Tractor className="h-7 w-7 text-muted-foreground" />
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">
+                      {e.make} {e.model}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {t(`equipmentTypes.${e.type}`, e.type)} · {e.year ?? "—"} · {(e.operating_hours ?? 0).toLocaleString("en-IN")} {t("common.hrs")}
+                    </p>
+                    {dueSummary && dueSummary.dueCount > 0 && (
+                      <p
+                        className={cn(
+                          "mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                          dueSummary.overdueCount > 0
+                            ? "bg-destructive/15 text-destructive"
+                            : "bg-warning/20 text-warning-foreground",
+                        )}
+                      >
+                        {t("phase15.preventiveAlerts.dueBadge", { count: dueSummary.dueCount })}
+                      </p>
+                    )}
+                  </div>
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold",
+                      e.status === "Operational"
+                        ? "bg-success/15 text-success"
+                        : "bg-destructive/15 text-destructive"
+                    )}
+                  >
+                    {e.status === "Operational" ? t("common.operational") : t("common.broken")}
+                  </span>
+                </Link>
+              );
+            })}
           </div>
         )}
       </div>

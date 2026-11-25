@@ -1,5 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertTriangle, Camera, ChevronRight, Clock, FileText, Gauge, Tractor } from "lucide-react";
+import {
+  AlertTriangle,
+  Calendar,
+  Camera,
+  ChevronRight,
+  Clock,
+  FileText,
+  Gauge,
+  PauseCircle,
+  RefreshCw,
+  ShieldAlert,
+  Tractor,
+  Wrench,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { btn, Card, ContextualBack, input, Label, StatusPill } from "@/components/tb";
@@ -7,6 +20,7 @@ import {
   getEquipmentById,
   getEquipmentHourCorrections,
   getEquipmentHourLogs,
+  MAINTENANCE_PROFILES,
   PRIMARY_CROPS,
   recordEquipmentHours,
   requestEquipmentHourCorrection,
@@ -14,8 +28,23 @@ import {
   type EquipmentRow,
   type HourCorrectionRow,
   type HourLogRow,
+  type MaintenanceProfile,
   type PrimaryCrop,
 } from "@/lib/services/equipment";
+import {
+  evaluateEquipmentAlerts,
+  getEquipmentAlerts,
+  getEquipmentExternalLogs,
+  getEquipmentVidarbhaAdvisories,
+  getVerifiedRulesForProfile,
+  recordExternalMaintenance,
+  resolveMaintenanceProfileClient,
+  snoozeAlert,
+  type ExternalMaintenanceLogRow,
+  type PreventiveAlertWithRule,
+  type PreventiveRuleRow,
+  type VidarbhaAdvisoryRow,
+} from "@/lib/services/preventive-maintenance";
 import {
   getServiceHistoryForEquipment,
   type ServiceHistoryRow,
@@ -77,8 +106,9 @@ function EquipmentDetail() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // M1: Farmer profile edit state (strictly column-scoped to primary_crop & photo_url)
+  // M1: Farmer profile edit state (column-scoped to primary_crop, photo_url, maintenance_profile)
   const [profileCrop, setProfileCrop] = useState<PrimaryCrop | "">("");
+  const [profileMaintenance, setProfileMaintenance] = useState<MaintenanceProfile>("AUTO");
   const [profilePhoto, setProfilePhoto] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
 
@@ -88,34 +118,80 @@ function EquipmentDetail() {
   const [correctionReason, setCorrectionReason] = useState("");
   const [savingHours, setSavingHours] = useState(false);
 
+  // M2: Preventive maintenance alerts, Vidarbha advisories & external logs
+  const [alerts, setAlerts] = useState<PreventiveAlertWithRule[]>([]);
+  const [verifiedRules, setVerifiedRules] = useState<PreventiveRuleRow[]>([]);
+  const [advisories, setAdvisories] = useState<VidarbhaAdvisoryRow[]>([]);
+  const [extLogs, setExtLogs] = useState<ExternalMaintenanceLogRow[]>([]);
+  const [refreshingAlerts, setRefreshingAlerts] = useState(false);
+
+  // M2: Snooze UI state
+  const [snoozingAlertId, setSnoozingAlertId] = useState<string | null>(null);
+  const [snoozeDays, setSnoozeDays] = useState<7 | 14 | 30>(7);
+  const [snoozeNote, setSnoozeNote] = useState("");
+  const [savingSnooze, setSavingSnooze] = useState(false);
+
+  // M2: External maintenance log form state
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const [extDate, setExtDate] = useState(todayIso);
+  const [extHours, setExtHours] = useState("");
+  const [extRuleId, setExtRuleId] = useState("");
+  const [extSummary, setExtSummary] = useState("");
+  const [extProviderNote, setExtProviderNote] = useState("");
+  const [savingExtLog, setSavingExtLog] = useState(false);
+
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
 
-      const [equipmentData, serviceData, logsData, correctionsData, activeRepairRes] =
-        await Promise.all([
-          getEquipmentById(id),
-          getServiceHistoryForEquipment(id).catch(() => []),
-          getEquipmentHourLogs(id).catch(() => []),
-          getEquipmentHourCorrections(id).catch(() => []),
-          supabase
-            .from("repair_requests")
-            .select("id, job_number, status, is_testing, technician_id")
-            .eq("equipment_id", id)
-            .not("status", "in", '("COMPLETED","CANCELLED")')
-            .maybeSingle(),
-        ]);
+      const [
+        equipmentData,
+        serviceData,
+        logsData,
+        correctionsData,
+        activeRepairRes,
+        alertsData,
+        advisoriesData,
+        extLogsData,
+      ] = await Promise.all([
+        getEquipmentById(id),
+        getServiceHistoryForEquipment(id).catch(() => []),
+        getEquipmentHourLogs(id).catch(() => []),
+        getEquipmentHourCorrections(id).catch(() => []),
+        supabase
+          .from("repair_requests")
+          .select("id, job_number, status, is_testing, technician_id")
+          .eq("equipment_id", id)
+          .not("status", "in", '("COMPLETED","CANCELLED")')
+          .maybeSingle(),
+        getEquipmentAlerts(id).catch(() => []),
+        getEquipmentVidarbhaAdvisories(id).catch(() => []),
+        getEquipmentExternalLogs(id).catch(() => []),
+      ]);
 
       setE(equipmentData);
       setRecs(serviceData);
       setHourLogs(logsData);
       setHourCorrections(correctionsData);
+      setAlerts(alertsData);
+      setAdvisories(advisoriesData);
+      setExtLogs(extLogsData);
 
       if (equipmentData) {
+        const nextMaint: MaintenanceProfile =
+          equipmentData.maintenance_profile === "THRESHER" ? "THRESHER" : "AUTO";
         setProfileCrop((equipmentData.primary_crop as PrimaryCrop) || "");
+        setProfileMaintenance(nextMaint);
         setProfilePhoto(equipmentData.photo_url || null);
         setHoursInput(String(equipmentData.operating_hours ?? 0));
+        setExtHours(String(equipmentData.operating_hours ?? 0));
+
+        const resolvedProfile = resolveMaintenanceProfileClient(equipmentData.type, nextMaint);
+        const rulesData = await getVerifiedRulesForProfile(resolvedProfile).catch(() => []);
+        setVerifiedRules(rulesData);
+      } else {
+        setVerifiedRules([]);
       }
 
       if (activeRepairRes?.data) {
@@ -148,7 +224,9 @@ function EquipmentDetail() {
       await updateEquipmentProfile(e.id, {
         primary_crop: profileCrop || null,
         photo_url: profilePhoto,
+        maintenance_profile: profileMaintenance,
       });
+      await evaluateEquipmentAlerts(e.id).catch(() => null);
       toast.success(t("phase15.equipmentProfile.profileSaved"));
       await loadData();
     } catch (err: unknown) {
@@ -156,6 +234,81 @@ function EquipmentDetail() {
       toast.error(msg || "Failed to update equipment profile");
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const handleRefreshAlerts = async () => {
+    if (!e || refreshingAlerts) return;
+    setRefreshingAlerts(true);
+    try {
+      await evaluateEquipmentAlerts(e.id);
+      toast.success(t("phase15.preventiveAlerts.refreshedToast"));
+      await loadData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error(msg || "Failed to refresh maintenance alerts");
+    } finally {
+      setRefreshingAlerts(false);
+    }
+  };
+
+  const handleConfirmSnooze = async () => {
+    if (!snoozingAlertId || savingSnooze) return;
+    setSavingSnooze(true);
+    try {
+      await snoozeAlert(snoozingAlertId, snoozeDays, snoozeNote.trim() || null);
+      toast.success(t("phase15.preventiveAlerts.snoozeSuccess"));
+      setSnoozingAlertId(null);
+      setSnoozeNote("");
+      await loadData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error(msg || "Failed to snooze maintenance alert");
+    } finally {
+      setSavingSnooze(false);
+    }
+  };
+
+  const handleExternalSubmit = async () => {
+    if (!e || savingExtLog) return;
+    const parsedMeter = extHours.trim() === "" ? NaN : Number(extHours.trim());
+    if (!extDate) {
+      toast.error("Please select a service date.");
+      return;
+    }
+    if (!Number.isInteger(parsedMeter) || parsedMeter < 0 || parsedMeter > 100000) {
+      toast.error("Meter hours must be a whole number between 0 and 100,000.");
+      return;
+    }
+    if (extSummary.trim().length < 5) {
+      toast.error("Please describe the work performed (at least 5 characters).");
+      return;
+    }
+
+    setSavingExtLog(true);
+    try {
+      const res = await recordExternalMaintenance({
+        equipmentId: e.id,
+        serviceDate: extDate,
+        meterHours: parsedMeter,
+        workSummary: extSummary.trim(),
+        ruleId: extRuleId || null,
+        providerNote: extProviderNote.trim() || null,
+      });
+      if (res.meter_sync_skipped_historical) {
+        toast.info(t("phase15.externalMaintenance.historicalConflictNote"));
+      } else {
+        toast.success(t("phase15.externalMaintenance.saveSuccess"));
+      }
+      setExtSummary("");
+      setExtProviderNote("");
+      setExtRuleId("");
+      await loadData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error(msg || "Failed to log external maintenance");
+    } finally {
+      setSavingExtLog(false);
     }
   };
 
@@ -194,6 +347,7 @@ function EquipmentDetail() {
           recordedHours: parsedHours,
           notes: hoursNotes.trim() || null,
         });
+        await evaluateEquipmentAlerts(e.id).catch(() => null);
         toast.success(t("phase15.hourLogging.logSuccess"));
         setHoursNotes("");
       }
@@ -280,6 +434,11 @@ function EquipmentDetail() {
             </h1>
             <p className="font-mono text-xs opacity-70">{e.serial_number}</p>
             <div className="mt-2 flex flex-wrap gap-1.5">
+              {e.maintenance_profile === "THRESHER" && (
+                <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
+                  {t("phase15.maintenanceProfile.thresherBadge")}
+                </span>
+              )}
               {e.primary_crop && (
                 <span className="rounded-full bg-soil-foreground/15 px-2.5 py-0.5 text-[11px] font-semibold">
                   {t(`phase15.primaryCrops.${e.primary_crop}`)}
@@ -334,13 +493,13 @@ function EquipmentDetail() {
         </Link>
       )}
 
-      {/* M1 Machine Profile (Primary Crop + Photo) */}
+      {/* M1 + M2 Machine Profile (Primary Crop, Maintenance Profile & Photo) */}
       <Card className="space-y-3">
         <h2 className="flex items-center gap-2 text-lg font-bold">
           <Tractor className="h-5 w-5 text-primary" />
           {t("phase15.equipmentProfile.title")}
         </h2>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <div>
             <Label>
               {t("phase15.primaryCrops.label")} ({t("phase15.primaryCrops.optional")})
@@ -354,6 +513,22 @@ function EquipmentDetail() {
               {PRIMARY_CROPS.map((crop) => (
                 <option key={crop} value={crop}>
                   {t(`phase15.primaryCrops.${crop}`)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <Label>{t("phase15.maintenanceProfile.label")}</Label>
+            <select
+              className={input}
+              value={profileMaintenance}
+              onChange={(ev) => setProfileMaintenance(ev.target.value as MaintenanceProfile)}
+            >
+              {MAINTENANCE_PROFILES.map((mp) => (
+                <option key={mp} value={mp}>
+                  {mp === "THRESHER"
+                    ? t("phase15.maintenanceProfile.thresher")
+                    : t("phase15.maintenanceProfile.auto")}
                 </option>
               ))}
             </select>
@@ -375,6 +550,9 @@ function EquipmentDetail() {
             </label>
           </div>
         </div>
+        <p className="text-xs text-muted-foreground">
+          {t("phase15.maintenanceProfile.helperText")}
+        </p>
         <button
           type="button"
           disabled={savingProfile}
@@ -385,6 +563,243 @@ function EquipmentDetail() {
             ? t("phase15.equipmentProfile.savingProfile")
             : t("phase15.equipmentProfile.saveProfile")}
         </button>
+      </Card>
+
+      {/* M2 Preventive Maintenance Alerts Card */}
+      <Card className="space-y-3 border-amber-500/30">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-bold">
+              <ShieldAlert className="h-5 w-5 text-amber-600" />
+              {t("phase15.preventiveAlerts.sectionTitle")}
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              {t("phase15.preventiveAlerts.sectionSubtitle")}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={refreshingAlerts}
+            onClick={() => void handleRefreshAlerts()}
+            className={cn(btn.ghost, "h-9 px-3 text-xs disabled:opacity-50")}
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", refreshingAlerts && "animate-spin")} />
+            {refreshingAlerts
+              ? t("phase15.preventiveAlerts.evaluatingBtn")
+              : t("phase15.preventiveAlerts.evaluateBtn")}
+          </button>
+        </div>
+
+        {alerts.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+            {verifiedRules.length === 0
+              ? t("phase15.preventiveAlerts.dormantNotice")
+              : t("phase15.preventiveAlerts.noDueAlerts")}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {alerts.map((alert) => {
+              const sevKey = alert.status as
+                | "DUE_SOON"
+                | "DUE"
+                | "OVERDUE"
+                | "SNOOZED"
+                | "RESOLVED_TERRABYTE"
+                | "RESOLVED_EXTERNAL";
+              const isOverdue = alert.status === "OVERDUE";
+              const isSnoozed = alert.status === "SNOOZED";
+              const hoursDiff =
+                alert.target_hours !== null ? alert.target_hours - (e.operating_hours ?? 0) : null;
+              const isSnoozingThis = snoozingAlertId === alert.id;
+
+              return (
+                <div
+                  key={alert.id}
+                  className={cn(
+                    "space-y-2 rounded-xl border p-3.5",
+                    isOverdue
+                      ? "border-destructive/40 bg-destructive/5"
+                      : isSnoozed
+                        ? "border-border bg-muted/40"
+                        : "border-warning/40 bg-warning/10",
+                  )}
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={cn(
+                            "rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold",
+                            isOverdue
+                              ? "bg-destructive text-destructive-foreground"
+                              : isSnoozed
+                                ? "bg-muted text-muted-foreground"
+                                : alert.status === "DUE"
+                                  ? "bg-amber-600 text-white"
+                                  : "bg-warning/30 text-warning-foreground",
+                          )}
+                        >
+                          {t(`phase15.preventiveAlerts.severity.${sevKey}`)}
+                        </span>
+                        {alert.rule?.rule_code && (
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {alert.rule.rule_code}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="mt-1 font-bold text-foreground">
+                        {alert.rule?.title_en || alert.rule_id}
+                      </h3>
+                      {alert.rule?.action_summary_en && (
+                        <p className="text-xs text-muted-foreground">
+                          {alert.rule.action_summary_en}
+                        </p>
+                      )}
+                    </div>
+                    {!isSnoozed && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSnoozingAlertId(isSnoozingThis ? null : alert.id);
+                          setSnoozeDays(7);
+                          setSnoozeNote("");
+                        }}
+                        className={cn(btn.ghost, "h-8 shrink-0 px-2.5 text-xs")}
+                      >
+                        <PauseCircle className="h-3.5 w-3.5" />
+                        {t("phase15.preventiveAlerts.snoozeAction")}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-3 font-mono text-[11px] text-muted-foreground">
+                    {hoursDiff !== null && (
+                      <span>
+                        {hoursDiff > 0
+                          ? t("phase15.preventiveAlerts.hoursRemaining", { hours: hoursDiff })
+                          : t("phase15.preventiveAlerts.hoursOverdue", {
+                              hours: Math.abs(hoursDiff),
+                            })}
+                      </span>
+                    )}
+                    {alert.target_hours !== null && (
+                      <span>
+                        {t("phase15.preventiveAlerts.targetMeter", {
+                          hours: alert.target_hours,
+                        })}
+                      </span>
+                    )}
+                    {alert.target_date && (
+                      <span>
+                        {t("phase15.preventiveAlerts.targetDate", {
+                          date: fmtDate(alert.target_date),
+                        })}
+                      </span>
+                    )}
+                    {isSnoozed && alert.snoozed_until && (
+                      <span className="font-semibold text-foreground">
+                        {t("phase15.preventiveAlerts.snoozedUntil", {
+                          date: fmtDate(alert.snoozed_until),
+                        })}
+                      </span>
+                    )}
+                  </div>
+
+                  {isSnoozingThis && (
+                    <div className="mt-2 space-y-2 rounded-lg border border-border bg-background p-3">
+                      <Label>{t("phase15.preventiveAlerts.snoozeDaysLabel")}</Label>
+                      <div className="flex flex-wrap gap-2">
+                        {([7, 14, 30] as const).map((daysOpt) => (
+                          <button
+                            key={daysOpt}
+                            type="button"
+                            onClick={() => setSnoozeDays(daysOpt)}
+                            className={cn(
+                              "rounded-lg border px-3 py-1 text-xs font-semibold",
+                              snoozeDays === daysOpt
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-card text-foreground",
+                            )}
+                          >
+                            {t(`phase15.preventiveAlerts.days${daysOpt}`)}
+                          </button>
+                        ))}
+                      </div>
+                      <div>
+                        <Label>{t("phase15.preventiveAlerts.snoozeNoteLabel")}</Label>
+                        <input
+                          className={input}
+                          maxLength={250}
+                          placeholder={t("phase15.preventiveAlerts.snoozeNotePlaceholder")}
+                          value={snoozeNote}
+                          onChange={(ev) => setSnoozeNote(ev.target.value)}
+                        />
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={savingSnooze}
+                          onClick={() => void handleConfirmSnooze()}
+                          className={cn(btn.primary, "h-8 px-3 text-xs disabled:opacity-50")}
+                        >
+                          {t("phase15.preventiveAlerts.confirmSnooze")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSnoozingAlertId(null)}
+                          className={cn(btn.ghost, "h-8 px-3 text-xs")}
+                        >
+                          {t("phase15.preventiveAlerts.cancelSnooze")}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+
+      {/* M2 Vidarbha Seasonal & Crop Advisories Card */}
+      <Card className="space-y-3">
+        <h2 className="flex items-center gap-2 text-lg font-bold">
+          <Calendar className="h-5 w-5 text-primary" />
+          {t("phase15.vidarbhaAdvisories.cardTitle")}
+        </h2>
+        {advisories.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+            {t("phase15.vidarbhaAdvisories.dormantNotice")}
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {advisories.map((adv) => (
+              <div
+                key={adv.id}
+                className="space-y-1.5 rounded-xl border border-border bg-card p-3.5"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                    {t(`phase15.vidarbhaAdvisories.seasonLabels.${adv.season_window}`)}
+                  </span>
+                  {adv.core_peak_month === 8 && (
+                    <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
+                      {t("phase15.vidarbhaAdvisories.peakMonthTag")}
+                    </span>
+                  )}
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    {t("phase15.vidarbhaAdvisories.cropScope")}:{" "}
+                    {adv.applicable_crops.includes("ALL")
+                      ? t("phase15.vidarbhaAdvisories.allCrops")
+                      : adv.applicable_crops.join(", ")}
+                  </span>
+                </div>
+                <h3 className="font-bold text-foreground">{adv.title_en}</h3>
+                <p className="text-xs text-muted-foreground">{adv.summary_en}</p>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
 
       {/* M1 Operating Hours Logger & Downward Correction Request */}
@@ -539,6 +954,140 @@ function EquipmentDetail() {
           </div>
         </Card>
       )}
+
+      {/* M2 External Maintenance Self-Log Form & History */}
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-lg font-bold">
+            <Wrench className="h-5 w-5 text-primary" />
+            {t("phase15.externalMaintenance.cardTitle")}
+          </h2>
+          <span className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+            {t("phase15.externalMaintenance.unverifiedBadge")}
+          </span>
+        </div>
+
+        <div className="space-y-3 rounded-xl border border-border bg-muted/25 p-3.5">
+          <h3 className="text-sm font-bold">{t("phase15.externalMaintenance.formTitle")}</h3>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label>{t("phase15.externalMaintenance.serviceDateLabel")}</Label>
+              <input
+                type="date"
+                max={todayIso}
+                className={input}
+                value={extDate}
+                onChange={(ev) => setExtDate(ev.target.value)}
+              />
+            </div>
+            <div>
+              <Label>{t("phase15.externalMaintenance.meterHoursLabel")}</Label>
+              <input
+                className={input}
+                inputMode="numeric"
+                value={extHours}
+                onChange={(ev) => setExtHours(ev.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label>{t("phase15.externalMaintenance.ruleSelectLabel")}</Label>
+              <select
+                className={input}
+                value={extRuleId}
+                onChange={(ev) => setExtRuleId(ev.target.value)}
+              >
+                <option value="">{t("phase15.externalMaintenance.ruleNoneOption")}</option>
+                {verifiedRules.map((rule) => (
+                  <option key={rule.id} value={rule.id}>
+                    {rule.title_en}
+                    {rule.interval_hours ? ` (${rule.interval_hours}h)` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <Label>{t("phase15.externalMaintenance.providerNoteLabel")}</Label>
+              <input
+                className={input}
+                maxLength={250}
+                placeholder={t("phase15.externalMaintenance.providerNotePlaceholder")}
+                value={extProviderNote}
+                onChange={(ev) => setExtProviderNote(ev.target.value)}
+              />
+            </div>
+          </div>
+
+          <div>
+            <Label>{t("phase15.externalMaintenance.workSummaryLabel")}</Label>
+            <textarea
+              rows={2}
+              maxLength={500}
+              className={input}
+              placeholder={t("phase15.externalMaintenance.workSummaryPlaceholder")}
+              value={extSummary}
+              onChange={(ev) => setExtSummary(ev.target.value)}
+            />
+          </div>
+
+          <button
+            type="button"
+            disabled={savingExtLog}
+            onClick={() => void handleExternalSubmit()}
+            className={cn(btn.primary, "w-full sm:w-auto disabled:opacity-50")}
+          >
+            {savingExtLog
+              ? t("phase15.externalMaintenance.submittingButton")
+              : t("phase15.externalMaintenance.submitButton")}
+          </button>
+        </div>
+
+        {extLogs.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {t("phase15.externalMaintenance.emptyHistory")}
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {extLogs.map((log) => (
+              <div key={log.id} className="space-y-1.5 rounded-xl border border-border p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono font-bold text-foreground">
+                    {fmtDate(log.service_date)} ·{" "}
+                    {(log.meter_hours_at_service ?? 0).toLocaleString("en-IN")} hrs
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                      {t("phase15.externalMaintenance.unverifiedBadge")}
+                    </span>
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold",
+                        log.meter_sync_status === "HISTORICAL_CONFLICT_RETAINED"
+                          ? "bg-warning/20 text-warning-foreground"
+                          : "bg-primary/10 text-primary",
+                      )}
+                    >
+                      {t(`phase15.externalMaintenance.syncStatusLabels.${log.meter_sync_status}`)}
+                    </span>
+                  </div>
+                </div>
+                <p className="text-sm text-foreground">{log.work_summary}</p>
+                {log.provider_note && (
+                  <p className="italic text-muted-foreground">{log.provider_note}</p>
+                )}
+                {log.meter_sync_status === "HISTORICAL_CONFLICT_RETAINED" && (
+                  <p className="rounded-lg bg-warning/15 p-2 text-[11px] font-medium text-warning-foreground">
+                    <b>{t("phase15.externalMaintenance.historicalConflictTitle")}:</b>{" "}
+                    {t("phase15.externalMaintenance.historicalConflictNote")}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
 
       <div>
         <div className="mb-3 flex items-center justify-between">

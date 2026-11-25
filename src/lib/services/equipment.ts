@@ -17,6 +17,9 @@ export const PRIMARY_CROPS = [
 ] as const;
 export type PrimaryCrop = (typeof PRIMARY_CROPS)[number];
 
+export const MAINTENANCE_PROFILES = ["AUTO", "THRESHER"] as const;
+export type MaintenanceProfile = (typeof MAINTENANCE_PROFILES)[number];
+
 export type ModerationCategory = "TYPO_REVERSAL" | "METER_REPLACEMENT" | "DISPUTED_READING_FIX";
 
 export interface HourCorrectionWithDetails extends HourCorrectionRow {
@@ -64,11 +67,13 @@ export interface CreateEquipmentInput {
   operating_hours?: number;
   photo_url?: string | null;
   primary_crop?: PrimaryCrop | null;
+  maintenance_profile?: MaintenanceProfile | null;
 }
 
 export interface UpdateEquipmentProfileInput {
   photo_url?: string | null;
   primary_crop?: PrimaryCrop | null;
+  maintenance_profile?: MaintenanceProfile | null;
 }
 
 let cachedProfile: { auth_user_id: string; id: string; role: string; expiresAt: number } | null =
@@ -202,6 +207,14 @@ export async function createEquipment(input: CreateEquipmentInput): Promise<Equi
     throw new Error("Invalid primary crop selection.");
   }
 
+  if (
+    input.maintenance_profile !== undefined &&
+    input.maintenance_profile !== null &&
+    !MAINTENANCE_PROFILES.includes(input.maintenance_profile)
+  ) {
+    throw new Error("Invalid maintenance profile selection.");
+  }
+
   const { data, error } = await supabase
     .from("equipment")
     .insert({
@@ -214,6 +227,7 @@ export async function createEquipment(input: CreateEquipmentInput): Promise<Equi
       operating_hours: input.operating_hours ?? 0,
       photo_url: input.photo_url ?? null,
       primary_crop: input.primary_crop ?? null,
+      maintenance_profile: input.maintenance_profile ?? "AUTO",
       status: "Operational",
     })
     .select()
@@ -244,7 +258,7 @@ export async function getEquipmentById(id: string): Promise<EquipmentRow | null>
 
 /**
  * Updates allowed farmer-editable profile fields on an equipment record.
- * Strictly column-scoped under DAC/RLS to (photo_url, primary_crop, updated_at).
+ * Strictly column-scoped under DAC/RLS to (photo_url, primary_crop, maintenance_profile, updated_at).
  */
 export async function updateEquipmentProfile(
   equipmentId: string,
@@ -265,9 +279,18 @@ export async function updateEquipmentProfile(
     throw new Error("Invalid primary crop selection.");
   }
 
+  if (
+    updates.maintenance_profile !== undefined &&
+    updates.maintenance_profile !== null &&
+    !MAINTENANCE_PROFILES.includes(updates.maintenance_profile)
+  ) {
+    throw new Error("Invalid maintenance profile selection.");
+  }
+
   const payload: {
     photo_url?: string | null;
     primary_crop?: PrimaryCrop | null;
+    maintenance_profile?: MaintenanceProfile;
     updated_at: string;
   } = {
     updated_at: new Date().toISOString(),
@@ -278,6 +301,9 @@ export async function updateEquipmentProfile(
   }
   if (updates.primary_crop !== undefined) {
     payload.primary_crop = updates.primary_crop;
+  }
+  if (updates.maintenance_profile !== undefined && updates.maintenance_profile !== null) {
+    payload.maintenance_profile = updates.maintenance_profile;
   }
 
   const { data, error } = await supabase

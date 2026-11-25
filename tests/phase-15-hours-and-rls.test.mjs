@@ -117,6 +117,8 @@ test(
 
     await master.query(`
       TRUNCATE TABLE
+        public.preventive_alert_states,
+        public.external_maintenance_logs,
         public.equipment_hour_logs,
         public.equipment_hour_corrections,
         public.notifications,
@@ -1589,6 +1591,12 @@ test(
           "technician_reviews",
         ];
         const m1New2Tables = ["equipment_hour_logs", "equipment_hour_corrections"];
+        const m2New4Tables = [
+          "preventive_maintenance_rules",
+          "vidarbha_crop_advisories",
+          "external_maintenance_logs",
+          "preventive_alert_states",
+        ];
         const excluded19Tables = [
           "facility_bay_reservations",
           "facility_memberships",
@@ -1641,6 +1649,15 @@ test(
              c.relforcerowsecurity,
              COALESCE(
                (
+                 SELECT count(*)::int
+                 FROM pg_catalog.pg_policies pol
+                 WHERE pol.schemaname = 'public'
+                   AND pol.tablename = c.relname
+               ),
+               0
+             ) AS policy_count,
+             COALESCE(
+               (
                  SELECT pg_catalog.jsonb_agg(
                    pg_catalog.jsonb_build_object(
                      'grantee', CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE COALESCE(r_g.rolname, a.grantee::text) END,
@@ -1671,11 +1688,18 @@ test(
            ORDER BY c.relname;`,
         );
         const tableByName = new Map(tableRes.rows.map((row) => [row.table_name, row]));
-        assert.equal(tableByName.size, 25, "Expected exact 25 RLS-protected public tables");
+        assert.equal(tableByName.size, 29, "Expected exact 29 RLS-protected public tables");
+        for (const row of tableRes.rows) {
+          assert.equal(row.relrowsecurity, true, `public.${row.table_name} must enable RLS`);
+          assert.ok(
+            row.policy_count >= 1,
+            `public.${row.table_name} must define at least 1 RLS policy`,
+          );
+        }
 
-        for (const name of [...aligned4Tables, ...m1New2Tables]) {
+        for (const name of [...aligned4Tables, ...m1New2Tables, ...m2New4Tables]) {
           const row = tableByName.get(name);
-          assert.ok(row, `Missing expected aligned/M1 table public.${name}`);
+          assert.ok(row, `Missing expected aligned/M1/M2 table public.${name}`);
           assert.equal(row.table_owner, "postgres", `public.${name} must be owned by postgres`);
           assert.equal(row.relrowsecurity, true, `public.${name} must enable RLS`);
           assert.equal(row.relforcerowsecurity, false, `public.${name} must keep FORCE RLS false`);
@@ -1688,9 +1712,10 @@ test(
           }
         }
 
-        // Exact M1 hour table ACL masks (authenticated SELECT only; zero service_role/anon/PUBLIC)
-        for (const name of m1New2Tables) {
-          const acls = tableByName.get(name).non_owner_acls;
+        // Exact M1 hour + M2 table ACL masks (authenticated SELECT only; zero service_role/anon/PUBLIC)
+        for (const name of [...m1New2Tables, ...m2New4Tables]) {
+          const row = tableByName.get(name);
+          const acls = row.non_owner_acls;
           assert.deepEqual(
             acls,
             [
@@ -1703,6 +1728,9 @@ test(
             ],
             `public.${name} must strictly restrict non-owner ACLs to authenticated SELECT`,
           );
+          assert.equal(row.sr_ins, false, `service_role must lack table INSERT on public.${name}`);
+          assert.equal(row.sr_upd, false, `service_role must lack table UPDATE on public.${name}`);
+          assert.equal(row.sr_del, false, `service_role must lack table DELETE on public.${name}`);
         }
 
         // Aligned tables preserve revoked UPDATE/DELETE boundaries for service_role & authenticated
@@ -1741,7 +1769,7 @@ test(
         const eqColAcls = colAclRes.rows.filter((r) => r.table_name === "equipment");
         assert.deepEqual(
           eqColAcls,
-          ["photo_url", "primary_crop", "updated_at"].map((column_name) => ({
+          ["maintenance_profile", "photo_url", "primary_crop", "updated_at"].map((column_name) => ({
             table_name: "equipment",
             column_name,
             privilege_type: "UPDATE",
@@ -1749,6 +1777,23 @@ test(
             grantor: "postgres",
           })),
           "public.equipment column ACLs must grant UPDATE strictly to authenticated with grantor = postgres",
+        );
+        const eqMaintPriv = (
+          await master.query(
+            `SELECT
+               pg_catalog.has_column_privilege('authenticated', 'public.equipment', 'maintenance_profile', 'SELECT') AS auth_sel,
+               pg_catalog.has_column_privilege('authenticated', 'public.equipment', 'maintenance_profile', 'UPDATE') AS auth_upd;`,
+          )
+        ).rows[0];
+        assert.equal(
+          eqMaintPriv.auth_sel,
+          true,
+          "authenticated must have SELECT on maintenance_profile",
+        );
+        assert.equal(
+          eqMaintPriv.auth_upd,
+          true,
+          "authenticated must have UPDATE on maintenance_profile",
         );
 
         const tpColAcls = colAclRes.rows.filter((r) => r.table_name === "technician_profiles");
@@ -2087,6 +2132,108 @@ test(
           for (const g of fn.acl_grantors) {
             assert.equal(g, "postgres", `${fn.proname} non-owner ACL grantor must be postgres`);
           }
+        }
+
+        // 11 M2 routines (#51) owned by postgres with search_path='', PUBLIC/anon revoked & exact grants
+        const m2Routines11Spec = [
+          { name: "guard_equipment_mutation", secdef: false, auth: false, sr: false },
+          {
+            name: "guard_external_maintenance_logs_mutation",
+            secdef: false,
+            auth: false,
+            sr: false,
+          },
+          {
+            name: "fn_resolve_preventive_alerts_on_service_history",
+            secdef: true,
+            auth: false,
+            sr: false,
+          },
+          { name: "resolve_maintenance_profile", secdef: false, auth: true, sr: true },
+          { name: "evaluate_equipment_maintenance_alerts", secdef: true, auth: true, sr: true },
+          { name: "snooze_preventive_alert", secdef: true, auth: true, sr: false },
+          { name: "record_external_maintenance", secdef: true, auth: true, sr: false },
+          { name: "get_equipment_vidarbha_advisories", secdef: true, auth: true, sr: true },
+          { name: "admin_moderate_equipment_hours", secdef: true, auth: true, sr: false },
+          { name: "reset_demo_data", secdef: true, auth: true, sr: true },
+          { name: "delete_user_account", secdef: true, auth: true, sr: true },
+        ];
+        const procResM2 = await master.query(
+          `SELECT
+             p.proname,
+             r.rolname AS fn_owner,
+             p.proconfig,
+             p.prosecdef,
+             pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_exec,
+             pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_exec,
+             pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE') AS sr_exec,
+             EXISTS (
+               SELECT 1 FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
+               WHERE a.grantee = 0
+             ) AS public_exec,
+             COALESCE(
+               (
+                 SELECT pg_catalog.jsonb_agg(DISTINCT COALESCE(rg.rolname::text, a.grantor::text))
+                 FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
+                 LEFT JOIN pg_catalog.pg_roles rg ON rg.oid = a.grantor
+                 WHERE a.grantee <> p.proowner
+               ),
+               '[]'::jsonb
+             ) AS acl_grantors
+           FROM pg_catalog.pg_proc p
+           JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+           JOIN pg_catalog.pg_roles r ON r.oid = p.proowner
+           WHERE n.nspname = 'public'
+             AND p.proname = ANY($1::text[])
+           ORDER BY p.proname;`,
+          [m2Routines11Spec.map((s) => s.name)],
+        );
+        assert.equal(
+          procResM2.rows.length,
+          11,
+          "All 11 M2 (#51) routines must exist in public schema",
+        );
+        for (const spec of m2Routines11Spec) {
+          const fn = procResM2.rows.find((row) => row.proname === spec.name);
+          assert.ok(fn, `Missing M2 routine ${spec.name}`);
+          assert.equal(fn.fn_owner, "postgres", `${spec.name} must be owned by postgres`);
+          assert.ok(
+            Array.isArray(fn.proconfig) &&
+              fn.proconfig.some((e) => e === 'search_path=""' || e === "search_path="),
+            `${spec.name} must pin SET search_path = ''`,
+          );
+          assert.equal(fn.prosecdef, spec.secdef, `${spec.name} prosecdef mismatch`);
+          assert.equal(fn.anon_exec, false, `anon must lack EXECUTE on ${spec.name}`);
+          assert.equal(fn.public_exec, false, `PUBLIC must lack EXECUTE on ${spec.name}`);
+          if (spec.auth) {
+            assert.equal(fn.auth_exec, true, `authenticated must have EXECUTE on ${spec.name}`);
+          }
+          if (spec.sr) {
+            assert.equal(fn.sr_exec, true, `service_role must have EXECUTE on ${spec.name}`);
+          }
+          for (const g of fn.acl_grantors) {
+            assert.equal(g, "postgres", `${spec.name} non-owner ACL grantor must be postgres`);
+          }
+        }
+
+        const trgResM2 = await master.query(
+          `SELECT t.tgname, t.tgenabled, r.rolname AS fn_owner
+           FROM pg_catalog.pg_trigger t
+           JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+           JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+           JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
+           JOIN pg_catalog.pg_roles r ON r.oid = p.proowner
+           WHERE NOT t.tgisinternal
+             AND n.nspname = 'public'
+             AND (
+               (c.relname = 'external_maintenance_logs' AND t.tgname = 'trg_guard_external_maintenance_logs_mutation')
+               OR (c.relname = 'service_history' AND t.tgname = 'trg_resolve_preventive_alerts_on_service_history')
+             );`,
+        );
+        assert.equal(trgResM2.rows.length, 2, "Both M2 triggers must exist on public tables");
+        for (const trg of trgResM2.rows) {
+          assert.equal(trg.tgenabled, "O", `M2 trigger ${trg.tgname} must stay enabled ('O')`);
+          assert.equal(trg.fn_owner, "postgres", `M2 trigger ${trg.tgname} owner must be postgres`);
         }
 
         const trgRes = await master.query(

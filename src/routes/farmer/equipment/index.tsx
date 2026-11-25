@@ -7,11 +7,17 @@ import { btn, Card, ContextualBack, input, Label } from "@/components/tb";
 import {
   createEquipment,
   getFarmerEquipment,
+  MAINTENANCE_PROFILES,
   PRIMARY_CROPS,
   type EquipmentRow,
   type EquipmentType,
+  type MaintenanceProfile,
   type PrimaryCrop,
 } from "@/lib/services/equipment";
+import {
+  getFleetDueAlertCounts,
+  type FleetAlertCountSummary,
+} from "@/lib/services/preventive-maintenance";
 import { supabase } from "@/integrations/supabase/client";
 import { fileToSmallDataUrl } from "@/lib/image";
 import { meta } from "@/lib/seo";
@@ -36,6 +42,7 @@ function EquipmentList() {
   const { t } = useTranslation();
   const [eq, setEq] = useState<EquipmentRow[]>([]);
   const [serviceCounts, setServiceCounts] = useState<Record<string, number>>({});
+  const [alertCounts, setAlertCounts] = useState<Record<string, FleetAlertCountSummary>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -49,6 +56,7 @@ function EquipmentList() {
     hours: "0",
     photo: "",
     primary_crop: "" as PrimaryCrop | "",
+    maintenance_profile: "AUTO" as MaintenanceProfile,
   });
 
   const loadData = useCallback(async () => {
@@ -58,14 +66,15 @@ function EquipmentList() {
       const equipmentData = await getFarmerEquipment();
       setEq(equipmentData);
 
-      // Load service record counts for these equipment items
+      // Load service record counts and compact preventive alert counts concurrently
       if (equipmentData.length > 0) {
         const eqIds = equipmentData.map((item) => item.id);
-        const { data: recsData } = await supabase
-          .from("service_history")
-          .select("equipment_id")
-          .in("equipment_id", eqIds);
+        const [{ data: recsData }, fleetCounts] = await Promise.all([
+          supabase.from("service_history").select("equipment_id").in("equipment_id", eqIds),
+          getFleetDueAlertCounts(eqIds).catch(() => ({})),
+        ]);
 
+        setAlertCounts(fleetCounts);
         if (recsData) {
           const counts: Record<string, number> = {};
           for (const item of recsData) {
@@ -75,6 +84,7 @@ function EquipmentList() {
         }
       } else {
         setServiceCounts({});
+        setAlertCounts({});
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -106,6 +116,7 @@ function EquipmentList() {
         operating_hours: p.data.hours,
         photo_url: f.photo || null,
         primary_crop: f.primary_crop || null,
+        maintenance_profile: f.maintenance_profile,
       });
       toast.success(`${p.data.make} ${p.data.model} registered`);
       setOpen(false);
@@ -118,6 +129,7 @@ function EquipmentList() {
         hours: "0",
         photo: "",
         primary_crop: "",
+        maintenance_profile: "AUTO",
       });
       await loadData();
     } catch (err: unknown) {
@@ -224,6 +236,24 @@ function EquipmentList() {
                 ))}
               </select>
             </div>
+            <div>
+              <Label>{t("phase15.maintenanceProfile.label")}</Label>
+              <select
+                className={input}
+                value={f.maintenance_profile}
+                onChange={(e) =>
+                  setF({ ...f, maintenance_profile: e.target.value as MaintenanceProfile })
+                }
+              >
+                {MAINTENANCE_PROFILES.map((mp) => (
+                  <option key={mp} value={mp}>
+                    {mp === "THRESHER"
+                      ? t("phase15.maintenanceProfile.thresher")
+                      : t("phase15.maintenanceProfile.auto")}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
           <label className={cn(btn.ghost, "w-full cursor-pointer")}>
             <Camera className="h-4 w-4" /> {f.photo ? "Photo added ✓" : t("equipment.photoLabel")}
@@ -265,6 +295,7 @@ function EquipmentList() {
         <div className="grid gap-3 sm:grid-cols-2">
           {eq.map((e) => {
             const recs = serviceCounts[e.id] ?? 0;
+            const alertSummary = alertCounts[e.id];
             return (
               <Link
                 key={e.id}
@@ -300,6 +331,11 @@ function EquipmentList() {
                   {(e.operating_hours ?? 0).toLocaleString("en-IN")} {t("common.hrs")}
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {e.maintenance_profile === "THRESHER" && (
+                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                      {t("phase15.maintenanceProfile.thresherBadge")}
+                    </span>
+                  )}
                   {e.primary_crop && (
                     <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground">
                       {t(`phase15.primaryCrops.${e.primary_crop}`)}
@@ -308,6 +344,18 @@ function EquipmentList() {
                   {e.is_immobile && (
                     <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-[11px] font-semibold text-destructive">
                       {t("phase15.equipmentProfile.immobileBadge")}
+                    </span>
+                  )}
+                  {alertSummary && alertSummary.dueCount > 0 && (
+                    <span
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                        alertSummary.overdueCount > 0
+                          ? "bg-destructive/15 text-destructive"
+                          : "bg-warning/20 text-warning-foreground",
+                      )}
+                    >
+                      {t("phase15.preventiveAlerts.dueBadge", { count: alertSummary.dueCount })}
                     </span>
                   )}
                 </div>

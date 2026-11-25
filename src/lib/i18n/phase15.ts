@@ -103,6 +103,85 @@ export const PHASE15_DICTIONARIES: Record<
         workshopClosedSuccess: string;
         unassignedClosedOwner: string;
       };
+      maintenanceProfile: {
+        label: string;
+        auto: string;
+        thresher: string;
+        thresherBadge: string;
+        helperText: string;
+      };
+      preventiveAlerts: {
+        sectionTitle: string;
+        sectionSubtitle: string;
+        dormantNotice: string;
+        noDueAlerts: string;
+        evaluateBtn: string;
+        evaluatingBtn: string;
+        dueBadge: string;
+        snoozedBadge: string;
+        severity: {
+          DUE_SOON: string;
+          DUE: string;
+          OVERDUE: string;
+          SNOOZED: string;
+          RESOLVED_TERRABYTE: string;
+          RESOLVED_EXTERNAL: string;
+        };
+        hoursRemaining: string;
+        hoursOverdue: string;
+        targetMeter: string;
+        targetDate: string;
+        snoozedUntil: string;
+        snoozeAction: string;
+        snoozeDaysLabel: string;
+        days7: string;
+        days14: string;
+        days30: string;
+        snoozeNoteLabel: string;
+        snoozeNotePlaceholder: string;
+        confirmSnooze: string;
+        cancelSnooze: string;
+        snoozeSuccess: string;
+        refreshedToast: string;
+      };
+      vidarbhaAdvisories: {
+        cardTitle: string;
+        dormantNotice: string;
+        cropScope: string;
+        allCrops: string;
+        peakMonthTag: string;
+        seasonLabels: {
+          PRE_KHARIF: string;
+          MID_SEASON: string;
+          HARVEST_PRE_RABI: string;
+          OFF_SEASON: string;
+        };
+      };
+      externalMaintenance: {
+        cardTitle: string;
+        formTitle: string;
+        unverifiedBadge: string;
+        historicalConflictTitle: string;
+        historicalConflictNote: string;
+        serviceDateLabel: string;
+        meterHoursLabel: string;
+        ruleSelectLabel: string;
+        ruleNoneOption: string;
+        workSummaryLabel: string;
+        workSummaryPlaceholder: string;
+        providerNoteLabel: string;
+        providerNotePlaceholder: string;
+        submitButton: string;
+        submittingButton: string;
+        saveSuccess: string;
+        emptyHistory: string;
+        syncStatusLabels: {
+          ADVANCED_CURRENT_METER: string;
+          MATCHED_CURRENT_METER: string;
+          HISTORICAL_RETAINED_BELOW_CURRENT: string;
+          HISTORICAL_CONFLICT_RETAINED: string;
+        };
+      };
     };
   }
 > = {
@@ -221,6 +300,89 @@ export const PHASE15_DICTIONARIES: Record<
         workshopClosedSuccess: "Workshop facility closed permanently.",
         unassignedClosedOwner: "Workshop Closed (No Active Owner)",
       },
+      maintenanceProfile: {
+        label: "Maintenance Profile",
+        auto: "Auto (Match Equipment Type)",
+        thresher: "Thresher (Isolated Rule Profile)",
+        thresherBadge: "Thresher Profile",
+        helperText:
+          "Use Thresher for threshing machinery registered under Harvester so combine-harvester rules stay excluded.",
+      },
+      preventiveAlerts: {
+        sectionTitle: "Preventive Maintenance & Health Alerts",
+        sectionSubtitle: "Meter-anchored and seasonal maintenance reminders for your machine.",
+        dormantNotice:
+          "No verified OEM or ICAR preventive maintenance rules are active yet. Alerts will appear automatically once verified rules are published.",
+        noDueAlerts: "No preventive maintenance alerts are currently due for this machine.",
+        evaluateBtn: "Refresh Alerts",
+        evaluatingBtn: "Refreshing…",
+        dueBadge: "{count} Maintenance Due",
+        snoozedBadge: "Snoozed",
+        severity: {
+          DUE_SOON: "Due Soon",
+          DUE: "Due Now",
+          OVERDUE: "Overdue",
+          SNOOZED: "Snoozed",
+          RESOLVED_TERRABYTE: "Resolved (TerraByte)",
+          RESOLVED_EXTERNAL: "Resolved (External)",
+        },
+        hoursRemaining: "{hours} hrs remaining",
+        hoursOverdue: "{hours} hrs past interval",
+        targetMeter: "Due at {hours} hrs",
+        targetDate: "Due by {date}",
+        snoozedUntil: "Snoozed until {date}",
+        snoozeAction: "Snooze",
+        snoozeDaysLabel: "Snooze Duration",
+        days7: "7 days",
+        days14: "14 days",
+        days30: "30 days",
+        snoozeNoteLabel: "Snooze Reason (optional)",
+        snoozeNotePlaceholder: "e.g. Waiting until cotton picking finishes…",
+        confirmSnooze: "Confirm Snooze",
+        cancelSnooze: "Cancel",
+        snoozeSuccess: "Maintenance alert snoozed.",
+        refreshedToast: "Preventive maintenance alerts refreshed.",
+      },
+      vidarbhaAdvisories: {
+        cardTitle: "Vidarbha Seasonal & Crop Advisories",
+        dormantNotice:
+          "No validated Vidarbha agronomy advisories are active for this season and crop profile yet.",
+        cropScope: "Crop Scope",
+        allCrops: "All Vidarbha Crops",
+        peakMonthTag: "Peak Monsoon Check",
+        seasonLabels: {
+          PRE_KHARIF: "Pre-Kharif (May–Jun)",
+          MID_SEASON: "Mid-Season / Monsoon (Jul–Sep)",
+          HARVEST_PRE_RABI: "Harvest & Pre-Rabi (Oct–Nov)",
+          OFF_SEASON: "Off-Season",
+        },
+      },
+      externalMaintenance: {
+        cardTitle: "External Service & Self-Log History",
+        formTitle: "Log External Maintenance",
+        unverifiedBadge: "Farmer-Reported External Service (Unverified)",
+        historicalConflictTitle: "Back-Dated Meter Conflict Retained",
+        historicalConflictNote:
+          "The entered reading exceeded the current machine meter on a past date, so the current operating meter was preserved.",
+        serviceDateLabel: "Service Date",
+        meterHoursLabel: "Meter Reading at Service (hrs)",
+        ruleSelectLabel: "Preventive Rule Addressed (optional)",
+        ruleNoneOption: "General External Service (No Specific Rule)",
+        workSummaryLabel: "Work Performed (min 5 chars)",
+        workSummaryPlaceholder: "e.g. Replaced engine oil, oil filter, and cleaned fuel strainer…",
+        providerNoteLabel: "Garage / Mechanic Note (optional)",
+        providerNotePlaceholder: "e.g. Patidar Diesel Works, Wardha",
+        submitButton: "Save External Service Log",
+        submittingButton: "Saving…",
+        saveSuccess: "External maintenance log recorded.",
+        emptyHistory: "No farmer-reported external service logs recorded yet.",
+        syncStatusLabels: {
+          ADVANCED_CURRENT_METER: "Meter Advanced",
+          MATCHED_CURRENT_METER: "Matched Meter",
+          HISTORICAL_RETAINED_BELOW_CURRENT: "Historical Entry",
+          HISTORICAL_CONFLICT_RETAINED: "Historical Conflict Retained",
+        },
+      },
     },
   },
   hi: {
@@ -338,6 +500,89 @@ export const PHASE15_DICTIONARIES: Record<
         workshopClosedSuccess: "कार्यशाला स्थायी रूप से बंद कर दी गई है।",
         unassignedClosedOwner: "कार्यशाला बंद (कोई सक्रिय मालिक नहीं)",
       },
+      maintenanceProfile: {
+        label: "रखरखाव प्रोफ़ाइल",
+        auto: "स्वचालित (मशीन प्रकार के अनुसार)",
+        thresher: "थ्रेशर (पृथक नियम प्रोफ़ाइल)",
+        thresherBadge: "थ्रेशर प्रोफ़ाइल",
+        helperText:
+          "हार्वेस्टर श्रेणी में दर्ज थ्रेशर मशीनों के लिए थ्रेशर चुनें ताकि कंबाइन-हार्वेस्टर नियम अलग रहें।",
+      },
+      preventiveAlerts: {
+        sectionTitle: "निवारक रखरखाव और स्वास्थ्य अलर्ट",
+        sectionSubtitle: "आपकी मशीन के घंटों और मौसम पर आधारित रखरखाव सूचनाएं।",
+        dormantNotice:
+          "अभी कोई सत्यापित OEM या ICAR निवारक रखरखाव नियम सक्रिय नहीं हैं। नियम प्रकाशित होने पर अलर्ट अपने आप दिखेंगे।",
+        noDueAlerts: "इस मशीन के लिए अभी कोई रखरखाव अलर्ट बकाया नहीं है।",
+        evaluateBtn: "अलर्ट जांचें",
+        evaluatingBtn: "जांच हो रही है…",
+        dueBadge: "{count} रखरखाव बकाया",
+        snoozedBadge: "स्थगित",
+        severity: {
+          DUE_SOON: "जल्द देय",
+          DUE: "अभी देय",
+          OVERDUE: "समय-सीमा पार",
+          SNOOZED: "स्थगित",
+          RESOLVED_TERRABYTE: "पूर्ण (टेराबाइट)",
+          RESOLVED_EXTERNAL: "पूर्ण (बाहरी सेवा)",
+        },
+        hoursRemaining: "{hours} घंटे शेष",
+        hoursOverdue: "{hours} घंटे अतिरिक्त",
+        targetMeter: "{hours} घंटे पर देय",
+        targetDate: "{date} तक देय",
+        snoozedUntil: "{date} तक स्थगित",
+        snoozeAction: "स्थगित करें",
+        snoozeDaysLabel: "स्थगन अवधि",
+        days7: "7 दिन",
+        days14: "14 दिन",
+        days30: "30 दिन",
+        snoozeNoteLabel: "स्थगित करने का कारण (वैकल्पिक)",
+        snoozeNotePlaceholder: "जैसे कपास तुड़ाई समाप्त होने तक प्रतीक्षा…",
+        confirmSnooze: "स्थगित करें",
+        cancelSnooze: "रद्द करें",
+        snoozeSuccess: "रखरखाव अलर्ट स्थगित कर दिया गया।",
+        refreshedToast: "निवारक रखरखाव अलर्ट अपडेट हो गए।",
+      },
+      vidarbhaAdvisories: {
+        cardTitle: "विदर्भ मौसमी और फसल सलाह",
+        dormantNotice:
+          "इस मौसम और फसल प्रोफ़ाइल के लिए अभी कोई सत्यापित विदर्भ कृषि सलाह सक्रिय नहीं है।",
+        cropScope: "फसल दायरा",
+        allCrops: "सभी विदर्भ फसलें",
+        peakMonthTag: "मानसून मुख्य जांच",
+        seasonLabels: {
+          PRE_KHARIF: "खरीफ-पूर्व (मई–जून)",
+          MID_SEASON: "मध्य-मौसम / मानसून (जुलाई–सितंबर)",
+          HARVEST_PRE_RABI: "कटाई और रबी-पूर्व (अक्टूबर–नवंबर)",
+          OFF_SEASON: "ऑफ-सीजन समय",
+        },
+      },
+      externalMaintenance: {
+        cardTitle: "बाहरी सर्विस और स्व-लॉग इतिहास",
+        formTitle: "बाहरी रखरखाव दर्ज करें",
+        unverifiedBadge: "किसान-दर्ज बाहरी सर्विस (असत्यापित)",
+        historicalConflictTitle: "पुरानी तिथि का मीटर अंतर सुरक्षित",
+        historicalConflictNote:
+          "पुरानी तिथि पर दर्ज रीडिंग वर्तमान मीटर से अधिक थी, इसलिए मशीन का वर्तमान मीटर सुरक्षित रखा गया है।",
+        serviceDateLabel: "सर्विस तिथि",
+        meterHoursLabel: "सर्विस के समय मीटर (घंटे)",
+        ruleSelectLabel: "संबंधित रखरखाव नियम (वैकल्पिक)",
+        ruleNoneOption: "सामान्य बाहरी सर्विस (कोई विशेष नियम नहीं)",
+        workSummaryLabel: "किए गए कार्य का विवरण (न्यूनतम 5 अक्षर)",
+        workSummaryPlaceholder: "जैसे इंजन ऑयल, ऑयल फिल्टर बदला और ईंधन छलनी साफ की…",
+        providerNoteLabel: "गैरेज / मैकेनिक विवरण (वैकल्पिक)",
+        providerNotePlaceholder: "जैसे पाटीदार डीजल वर्क्स, वर्धा",
+        submitButton: "बाहरी सर्विस लॉग सहेजें",
+        submittingButton: "सहेजा जा रहा है…",
+        saveSuccess: "बाहरी रखरखाव रिकॉर्ड सहेजा गया।",
+        emptyHistory: "अभी तक कोई किसान-दर्ज बाहरी सर्विस लॉग नहीं है।",
+        syncStatusLabels: {
+          ADVANCED_CURRENT_METER: "मीटर आगे बढ़ाया",
+          MATCHED_CURRENT_METER: "मीटर मेल खाया",
+          HISTORICAL_RETAINED_BELOW_CURRENT: "पुराना रिकॉर्ड",
+          HISTORICAL_CONFLICT_RETAINED: "मीटर अंतर सुरक्षित",
+        },
+      },
     },
   },
   mr: {
@@ -453,6 +698,89 @@ export const PHASE15_DICTIONARIES: Record<
         closingWorkshop: "कार्यशाला बंद होत आहे…",
         workshopClosedSuccess: "कार्यशाळा कायमस्वरूपी बंद करण्यात आली आहे.",
         unassignedClosedOwner: "कार्यशाळा बंद (सक्रिय मालक नाही)",
+      },
+      maintenanceProfile: {
+        label: "देखभाल प्रोफाइल",
+        auto: "स्वयंचलित (यंत्र प्रकारानुसार)",
+        thresher: "थ्रेशर (स्वतंत्र नियम प्रोफाइल)",
+        thresherBadge: "थ्रेशर प्रोफाइल",
+        helperText:
+          "हार्वेस्टर प्रकारात नोंदवलेल्या थ्रेशर यंत्रांसाठी थ्रेशर निवडा जेणेकरून कंबाइन-हार्वेस्टर नियम वेगळे राहतील.",
+      },
+      preventiveAlerts: {
+        sectionTitle: "प्रतिबंधात्मक देखभाल आणि आरोग्य सूचना",
+        sectionSubtitle: "यंत्राचे तास आणि हंगामानुसार देखभाल स्मरणपत्रे.",
+        dormantNotice:
+          "सध्या कोणतेही पडताळलेले OEM किंवा ICAR देखभाल नियम सक्रिय नाहीत. पडताळलेले नियम प्रसिद्ध झाल्यावर सूचना आपोआप दिसतील.",
+        noDueAlerts: "या यंत्रासाठी सध्या कोणतीही देखभाल सूचना देय नाही.",
+        evaluateBtn: "सूचना तपासा",
+        evaluatingBtn: "तपासत आहे…",
+        dueBadge: "{count} देखभाल देय",
+        snoozedBadge: "तात्पुरती पुढे ढकलली",
+        severity: {
+          DUE_SOON: "लवकरच देय",
+          DUE: "आता देय",
+          OVERDUE: "मुदत उलटली",
+          SNOOZED: "पुढे ढकलली",
+          RESOLVED_TERRABYTE: "पूर्ण (टेराबाइट)",
+          RESOLVED_EXTERNAL: "पूर्ण (बाह्य सेवा)",
+        },
+        hoursRemaining: "{hours} तास शिल्लक",
+        hoursOverdue: "{hours} तास जास्त",
+        targetMeter: "{hours} तासांनी देय",
+        targetDate: "{date} पर्यंत देय",
+        snoozedUntil: "{date} पर्यंत पुढे ढकलली",
+        snoozeAction: "पुढे ढकला",
+        snoozeDaysLabel: "पुढे ढकलण्याचा कालावधी",
+        days7: "7 दिवस",
+        days14: "14 दिवस",
+        days30: "30 दिवस",
+        snoozeNoteLabel: "पुढे ढकलण्याचे कारण (पर्यायी)",
+        snoozeNotePlaceholder: "उदा. कापूस वेचणी पूर्ण होईपर्यंत थांबा…",
+        confirmSnooze: "पुष्टी करा",
+        cancelSnooze: "रद्द करा",
+        snoozeSuccess: "देखभाल सूचना पुढे ढकलली.",
+        refreshedToast: "प्रतिबंधात्मक देखभाल सूचना अद्ययावत झाल्या.",
+      },
+      vidarbhaAdvisories: {
+        cardTitle: "विदर्भ हंगामी व पीक सल्ले",
+        dormantNotice:
+          "या हंगामासाठी व पिकासाठी सध्या कोणताही प्रमाणित विदर्भ कृषी सल्ला सक्रिय नाही.",
+        cropScope: "पीक व्याप्ती",
+        allCrops: "सर्व विदर्भ पिके",
+        peakMonthTag: "मुख्य पावसाळी तपासणी",
+        seasonLabels: {
+          PRE_KHARIF: "खरीप-पूर्व (मे–जून)",
+          MID_SEASON: "हंगाम मध्य / पावसाळा (जुलै–सप्टें)",
+          HARVEST_PRE_RABI: "कापणी व रब्बी-पूर्व (ऑक्टो–नोव्हें)",
+          OFF_SEASON: "हंगामबाह्य कालावधी",
+        },
+      },
+      externalMaintenance: {
+        cardTitle: "बाह्य सेवा आणि स्व-नोंद इतिहास",
+        formTitle: "बाह्य देखभाल नोंदवा",
+        unverifiedBadge: "शेतकरी-नोंदवलेली बाह्य सेवा (अपडताळलेली)",
+        historicalConflictTitle: "मागील तारखेची मीटर विसंगती जतन",
+        historicalConflictNote:
+          "मागील तारखेस नोंदवलेले तास सध्याच्या मीटरपेक्षा जास्त असल्यामुळे सध्याचे चालू मीटर तसेच जतन केले आहे.",
+        serviceDateLabel: "सेवा दिनांक",
+        meterHoursLabel: "सेवेच्या वेळचे मीटर (तास)",
+        ruleSelectLabel: "संबंधित देखभाल नियम (पर्यायी)",
+        ruleNoneOption: "सर्वसाधारण बाह्य सेवा (विशिष्ट नियम नाही)",
+        workSummaryLabel: "केलेल्या कामाचा तपशील (किमान 5 अक्षरे)",
+        workSummaryPlaceholder: "उदा. इंजिन ऑईल, ऑईल फिल्टर बदलले आणि डिझेल गाळणी साफ केली…",
+        providerNoteLabel: "गॅरेज / मेकॅनिक माहिती (पर्यायी)",
+        providerNotePlaceholder: "उदा. पाटीदार डिझेल वर्क्स, वर्धा",
+        submitButton: "बाह्य सेवा नोंद जतन करा",
+        submittingButton: "जतन करत आहे…",
+        saveSuccess: "बाह्य देखभाल नोंद जतन झाली.",
+        emptyHistory: "अद्याप कोणतीही शेतकरी-नोंदवलेली बाह्य सेवा नोंद नाही.",
+        syncStatusLabels: {
+          ADVANCED_CURRENT_METER: "मीटर पुढे वाढवले",
+          MATCHED_CURRENT_METER: "मीटर जुळले",
+          HISTORICAL_RETAINED_BELOW_CURRENT: "जुनी नोंद",
+          HISTORICAL_CONFLICT_RETAINED: "मीटर विसंगती जतन",
+        },
       },
     },
   },

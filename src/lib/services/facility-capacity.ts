@@ -75,17 +75,6 @@ function handleFacilityError(error: unknown, fallbackMessage: string): never {
   throw new Error(msg);
 }
 
-function isMigrationPending(error: unknown): boolean {
-  if (!error) return false;
-  const msg = error instanceof Error ? error.message : String(error);
-  return (
-    msg.includes("does not exist") ||
-    msg.includes("relation") ||
-    msg.includes("column") ||
-    msg.includes("function")
-  );
-}
-
 /**
  * Calls public.get_facility_capacity_breakdown RPC.
  * Returns authoritative real-time bay utilization.
@@ -98,19 +87,6 @@ export async function getFacilityCapacityBreakdown(
   });
 
   if (error) {
-    if (isMigrationPending(error)) {
-      return {
-        facility_id: facilityId,
-        facility_name: "Workshop Facility",
-        max_equipment_capacity: 4,
-        physical_occupancy: 0,
-        active_reservations: 0,
-        total_committed_capacity: 0,
-        available_capacity: 4,
-        is_at_capacity: false,
-        is_overcommitted: false,
-      };
-    }
     handleFacilityError(error, `Failed to load capacity breakdown for facility ${facilityId}`);
   }
 
@@ -176,7 +152,6 @@ export async function getFacilityReservations(facilityId: string): Promise<Facil
       .order("priority_original_reserved_at", { ascending: true });
 
     if (error) {
-      if (isMigrationPending(error)) return [];
       handleFacilityError(error, `Failed to load reservations for facility ${facilityId}`);
     }
 
@@ -221,7 +196,6 @@ export async function getFacilityReservations(facilityId: string): Promise<Facil
       };
     });
   } catch (err: unknown) {
-    if (isMigrationPending(err)) return [];
     console.error("[TerraByte] Error fetching facility reservations:", err);
     throw err;
   }
@@ -270,7 +244,6 @@ export async function getFacilityPhysicalOccupancy(
       .order("dropped_off_at", { ascending: false });
 
     if (error) {
-      if (isMigrationPending(error)) return [];
       handleFacilityError(error, `Failed to load physical occupancy for facility ${facilityId}`);
     }
 
@@ -302,7 +275,6 @@ export async function getFacilityPhysicalOccupancy(
       };
     });
   } catch (err: unknown) {
-    if (isMigrationPending(err)) return [];
     console.error("[TerraByte] Error fetching physical occupancy:", err);
     throw err;
   }

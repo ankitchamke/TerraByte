@@ -230,6 +230,7 @@ if (dbAvailable) {
     t.after(async () => {
       try {
         await master.query("BEGIN;");
+        await master.query("SET LOCAL ROLE postgres;");
         await master.query("SET LOCAL terrabyte.allow_governed_teardown = 'on';");
         await master.query("SET LOCAL terrabyte.equipment_op = 'governed_teardown';");
         await master.query("SET LOCAL terrabyte.facility_op = 'governed_closure';");

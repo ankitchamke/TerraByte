@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AuthLayout, Field, FormError } from "@/components/auth-ui";
 import { homeFor, signOut, useAuth } from "@/lib/auth";
+import { getQuickDemoAccounts, isStagingDemoEnvironment } from "@/lib/demo";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/login")({
@@ -10,9 +11,16 @@ export const Route = createFileRoute("/login")({
   head: () => ({
     meta: [
       { title: "Sign in — TerraByte" },
-      { name: "description", content: "Sign in to TerraByte to report breakdowns, manage repair jobs or run the service centre." },
+      {
+        name: "description",
+        content:
+          "Sign in to TerraByte to report breakdowns, manage repair jobs or run the service centre.",
+      },
       { property: "og:title", content: "Sign in — TerraByte" },
-      { property: "og:description", content: "One sign in for farmers, technicians and service centre staff." },
+      {
+        property: "og:description",
+        content: "One sign in for farmers, technicians and service centre staff.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -48,7 +56,9 @@ function Login() {
     const errorDesc = searchParams.get("error_description") || hashParams.get("error_description");
     const errorCode = searchParams.get("error_code") || hashParams.get("error_code");
     if (errorCode === "otp_expired") {
-      setErr("Your verification link has expired or has already been used. Please request a new one below.");
+      setErr(
+        "Your verification link has expired or has already been used. Please request a new one below.",
+      );
     } else if (errorDesc) {
       setErr(decodeURIComponent(errorDesc.replace(/\+/g, " ")));
     }
@@ -68,10 +78,14 @@ function Login() {
     setBusy(false);
     if (error) {
       const msg = error.message.toLowerCase();
-      const isUnconfirmed = msg.includes("email not confirmed") || (error as { code?: string }).code === "email_not_confirmed";
+      const isUnconfirmed =
+        msg.includes("email not confirmed") ||
+        (error as { code?: string }).code === "email_not_confirmed";
       if (isUnconfirmed) {
         setUnconfirmedEmail(targetEmail);
-        setErr("Your email address is not verified yet. Please check your inbox for the confirmation link.");
+        setErr(
+          "Your email address is not verified yet. Please check your inbox for the confirmation link.",
+        );
       } else {
         setUnconfirmedEmail("");
         setErr(error.message);
@@ -107,7 +121,10 @@ function Login() {
     setUnconfirmedEmail("");
     setResendMsg("");
     setBusy(true);
-    const { error } = await supabase.auth.signInWithPassword({ email: demoEmail, password: demoPass });
+    const { error } = await supabase.auth.signInWithPassword({
+      email: demoEmail,
+      password: demoPass,
+    });
     setBusy(false);
     if (error) setErr(error.message);
   };
@@ -121,7 +138,9 @@ function Login() {
         <ArrowLeft className="h-3.5 w-3.5" /> Back to Home
       </Link>
       <h2 className="font-display text-3xl font-bold">Sign in</h2>
-      <p className="mt-1 text-muted-foreground">Farmers, technicians and service centre staff all sign in here.</p>
+      <p className="mt-1 text-muted-foreground">
+        Farmers, technicians and service centre staff all sign in here.
+      </p>
 
       {infoMsg && !err && (
         <div className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs text-foreground font-medium">
@@ -132,11 +151,23 @@ function Login() {
       {ready && userId && profileError ? (
         <div className="mt-6 space-y-3">
           <FormError>{profileError}</FormError>
-          <button onClick={() => void signOut()} className="h-12 w-full rounded-xl border border-border font-semibold hover:bg-muted">Sign out</button>
+          <button
+            onClick={() => void signOut()}
+            className="h-12 w-full rounded-xl border border-border font-semibold hover:bg-muted"
+          >
+            Sign out
+          </button>
         </div>
       ) : (
         <form onSubmit={submit} className="mt-6 space-y-4">
-          <Field label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Field
+            label="Email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
           <div>
             <div className="mb-1 flex items-center justify-between">
               <span className="text-sm font-semibold">Password</span>
@@ -162,7 +193,9 @@ function Login() {
             <div className="rounded-xl border border-border bg-muted/60 p-3 space-y-2">
               <p className="text-xs text-muted-foreground">Need another verification link?</p>
               {resendMsg ? (
-                <p className="text-xs text-emerald-800 dark:text-emerald-300 font-medium">{resendMsg}</p>
+                <p className="text-xs text-emerald-800 dark:text-emerald-300 font-medium">
+                  {resendMsg}
+                </p>
               ) : (
                 <button
                   type="button"
@@ -176,29 +209,22 @@ function Login() {
             </div>
           )}
 
-          <button disabled={busy} className="inline-flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-primary text-lg font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60">
-            {busy ? "Signing in…" : <>Sign in <ArrowRight className="h-5 w-5" /></>}
+          <button
+            disabled={busy}
+            className="inline-flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-primary text-lg font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+          >
+            {busy ? (
+              "Signing in…"
+            ) : (
+              <>
+                Sign in <ArrowRight className="h-5 w-5" />
+              </>
+            )}
           </button>
 
           {(() => {
-            const isStaging =
-              (typeof window !== "undefined" &&
-                (import.meta.env["VITE_SUPABASE_URL"]?.includes("ubqgvhcfmrvnmrbllcom") ||
-                  (import.meta.env.MODE === "staging" &&
-                    !import.meta.env["VITE_SUPABASE_URL"]?.includes("hwdrypkvszwrcraujctw")))) ||
-              false;
-
-            const demoAccounts = isStaging
-              ? {
-                  farmer: { email: "farmer.staging@terrabyte.app", pass: "TerraByte2026!Staging" },
-                  tech: { email: "tech.staging@terrabyte.app", pass: "TerraByte2026!Staging" },
-                  admin: { email: "admin.staging@terrabyte.app", pass: "TerraByte2026!Staging" },
-                }
-              : {
-                  farmer: { email: "farmer.nagpur@terrabyte.demo", pass: "TerraByte@2026" },
-                  tech: { email: "tech.nagpur@terrabyte.demo", pass: "TerraByte@2026" },
-                  admin: { email: "admin.nagpur@terrabyte.demo", pass: "TerraByte@2026" },
-                };
+            const isStaging = isStagingDemoEnvironment();
+            const demoAccounts = getQuickDemoAccounts();
 
             return (
               <div className="mt-6 rounded-2xl border border-dashed border-border bg-muted/30 p-4">
@@ -212,7 +238,9 @@ function Login() {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void fillAndSignIn(demoAccounts.farmer.email, demoAccounts.farmer.pass)}
+                    onClick={() =>
+                      void fillAndSignIn(demoAccounts.farmer.email, demoAccounts.farmer.pass)
+                    }
                     className="flex h-11 items-center justify-center rounded-xl border border-border bg-card px-2 text-xs font-semibold hover:bg-muted disabled:opacity-60"
                   >
                     Farmer
@@ -220,7 +248,9 @@ function Login() {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void fillAndSignIn(demoAccounts.tech.email, demoAccounts.tech.pass)}
+                    onClick={() =>
+                      void fillAndSignIn(demoAccounts.tech.email, demoAccounts.tech.pass)
+                    }
                     className="flex h-11 items-center justify-center rounded-xl border border-border bg-card px-2 text-xs font-semibold hover:bg-muted disabled:opacity-60"
                   >
                     Technician
@@ -228,7 +258,9 @@ function Login() {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void fillAndSignIn(demoAccounts.admin.email, demoAccounts.admin.pass)}
+                    onClick={() =>
+                      void fillAndSignIn(demoAccounts.admin.email, demoAccounts.admin.pass)
+                    }
                     className="flex h-11 items-center justify-center rounded-xl border border-border bg-card px-2 text-xs font-semibold hover:bg-muted disabled:opacity-60"
                   >
                     Service Centre
@@ -241,10 +273,24 @@ function Login() {
       )}
 
       <div className="mt-8 space-y-2 border-t border-border pt-6">
-        <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">New to TerraByte?</p>
-        <Link to="/register/farmer" className="flex h-12 items-center justify-center rounded-xl border-2 border-border font-semibold hover:border-primary/50">Register as Farmer</Link>
-        <Link to="/register/technician" className="flex h-12 items-center justify-center rounded-xl border-2 border-border font-semibold hover:border-primary/50">Register as Technician</Link>
-        <p className="pt-2 text-xs text-muted-foreground">Service centre accounts are created by an administrator and sign in above.</p>
+        <p className="font-mono text-[11px] uppercase tracking-widest text-muted-foreground">
+          New to TerraByte?
+        </p>
+        <Link
+          to="/register/farmer"
+          className="flex h-12 items-center justify-center rounded-xl border-2 border-border font-semibold hover:border-primary/50"
+        >
+          Register as Farmer
+        </Link>
+        <Link
+          to="/register/technician"
+          className="flex h-12 items-center justify-center rounded-xl border-2 border-border font-semibold hover:border-primary/50"
+        >
+          Register as Technician
+        </Link>
+        <p className="pt-2 text-xs text-muted-foreground">
+          Service centre accounts are created by an administrator and sign in above.
+        </p>
       </div>
     </AuthLayout>
   );

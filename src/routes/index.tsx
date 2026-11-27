@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { homeFor, signOut, useAuth } from "@/lib/auth";
+import { getQuickDemoAccounts } from "@/lib/demo";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/")({
@@ -94,7 +95,7 @@ function HomePage() {
   const handleDemoSignIn = async (
     email: string,
     pass: string,
-    targetPath: "/farmer" | "/technician" | "/admin"
+    targetPath: "/farmer" | "/technician" | "/admin",
   ) => {
     setDemoBusy(true);
     setDemoErr(null);
@@ -190,7 +191,8 @@ function HomePage() {
               {/* Left Column: Headline, Punchy 1-line copy, and Actions */}
               <div className="lg:col-span-7">
                 <div className="inline-flex items-center gap-1.5 sm:gap-2 rounded-full border border-primary/30 bg-primary/10 px-2.5 sm:px-3 py-0.5 sm:py-1 text-[11px] sm:text-xs font-semibold text-primary font-mono uppercase tracking-wider">
-                  <Sparkles className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" /> Coordinated Farm Equipment Repair
+                  <Sparkles className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" /> Coordinated Farm
+                  Equipment Repair
                 </div>
 
                 <h1 className="mt-3 sm:mt-4 font-display text-2xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-balance leading-[1.14]">
@@ -199,7 +201,8 @@ function HomePage() {
 
                 {/* Refined concise supporting copy */}
                 <p className="mt-2.5 sm:mt-4 text-sm sm:text-base lg:text-lg text-muted-foreground leading-relaxed font-medium">
-                  Report a breakdown, find the right technician, approve the repair, and get back to work.
+                  Report a breakdown, find the right technician, approve the repair, and get back to
+                  work.
                 </p>
 
                 {/* Mobile-only compact visual placement so context is immediate without extra scroll */}
@@ -248,24 +251,7 @@ function HomePage() {
                     </p>
                   )}
                   {(() => {
-                    const isStaging =
-                      (typeof window !== "undefined" &&
-                        (import.meta.env["VITE_SUPABASE_URL"]?.includes("ubqgvhcfmrvnmrbllcom") ||
-                          (import.meta.env.MODE === "staging" &&
-                            !import.meta.env["VITE_SUPABASE_URL"]?.includes("hwdrypkvszwrcraujctw")))) ||
-                      false;
-
-                    const demoAccounts = isStaging
-                      ? {
-                          farmer: { email: "farmer.staging@terrabyte.app", pass: "TerraByte2026!Staging" },
-                          tech: { email: "tech.staging@terrabyte.app", pass: "TerraByte2026!Staging" },
-                          admin: { email: "admin.staging@terrabyte.app", pass: "TerraByte2026!Staging" },
-                        }
-                      : {
-                          farmer: { email: "farmer.nagpur@terrabyte.demo", pass: "TerraByte@2026" },
-                          tech: { email: "tech.nagpur@terrabyte.demo", pass: "TerraByte@2026" },
-                          admin: { email: "admin.nagpur@terrabyte.demo", pass: "TerraByte@2026" },
-                        };
+                    const demoAccounts = getQuickDemoAccounts();
 
                     return (
                       <div className="mt-2.5 grid grid-cols-3 gap-1.5 sm:gap-2">
@@ -276,7 +262,7 @@ function HomePage() {
                             void handleDemoSignIn(
                               demoAccounts.farmer.email,
                               demoAccounts.farmer.pass,
-                              "/farmer"
+                              "/farmer",
                             )
                           }
                           className="flex h-10 sm:h-11 items-center justify-center gap-1.5 rounded-xl border-2 border-border bg-card px-2 text-[11px] sm:text-xs font-semibold text-foreground hover:border-primary hover:bg-primary/5 hover:text-primary transition-all duration-200 disabled:opacity-60 active:scale-[0.98]"
@@ -290,12 +276,13 @@ function HomePage() {
                             void handleDemoSignIn(
                               demoAccounts.tech.email,
                               demoAccounts.tech.pass,
-                              "/technician"
+                              "/technician",
                             )
                           }
                           className="flex h-10 sm:h-11 items-center justify-center gap-1.5 rounded-xl border-2 border-border bg-card px-2 text-[11px] sm:text-xs font-semibold text-foreground hover:border-primary hover:bg-primary/5 hover:text-primary transition-all duration-200 disabled:opacity-60 active:scale-[0.98]"
                         >
-                          <Wrench className="h-3.5 w-3.5 text-accent-foreground shrink-0" /> Technician
+                          <Wrench className="h-3.5 w-3.5 text-accent-foreground shrink-0" />{" "}
+                          Technician
                         </button>
                         <button
                           type="button"
@@ -304,7 +291,7 @@ function HomePage() {
                             void handleDemoSignIn(
                               demoAccounts.admin.email,
                               demoAccounts.admin.pass,
-                              "/admin"
+                              "/admin",
                             )
                           }
                           className="flex h-10 sm:h-11 items-center justify-center gap-1.5 rounded-xl border-2 border-border bg-card px-2 text-[11px] sm:text-xs font-semibold text-foreground hover:border-primary hover:bg-primary/5 hover:text-primary transition-all duration-200 disabled:opacity-60 active:scale-[0.98]"
@@ -389,9 +376,7 @@ function HomePage() {
                     <h3 className="mt-3 font-display font-bold text-base text-foreground">
                       {item.title}
                     </h3>
-                    <p className="mt-1 text-xs text-muted-foreground font-medium">
-                      "{item.desc}"
-                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground font-medium">"{item.desc}"</p>
                   </div>
 
                   {/* Flow arrow indicator between stages on desktop */}

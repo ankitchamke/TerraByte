@@ -2586,6 +2586,42 @@ test(
           }
         }
 
+        const ratingExecRes = await master.query(
+          `SELECT
+             p.prosecdef,
+             p.proconfig,
+             pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_exec,
+             pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_exec,
+             EXISTS (
+               SELECT 1
+               FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
+               WHERE a.grantee = 0
+             ) AS public_exec
+           FROM pg_catalog.pg_proc p
+           JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname = 'public'
+             AND p.proname = 'recalculate_technician_rating'
+             AND p.pronargs = 0;`,
+        );
+        assert.equal(ratingExecRes.rows.length, 1, "recalculate_technician_rating() must exist");
+        assert.equal(ratingExecRes.rows[0].prosecdef, true);
+        assert.deepEqual(ratingExecRes.rows[0].proconfig, ['search_path=""']);
+        assert.equal(
+          ratingExecRes.rows[0].anon_exec,
+          false,
+          "SEC-17-02 (#56): anon must NOT hold EXECUTE on recalculate_technician_rating()",
+        );
+        assert.equal(
+          ratingExecRes.rows[0].auth_exec,
+          false,
+          "SEC-17-02 (#56): authenticated must NOT hold EXECUTE on recalculate_technician_rating()",
+        );
+        assert.equal(
+          ratingExecRes.rows[0].public_exec,
+          false,
+          "SEC-17-02 (#56): PUBLIC must NOT hold EXECUTE on recalculate_technician_rating()",
+        );
+
         const rfPolRes = await master.query(
           `SELECT policyname, with_check
            FROM pg_catalog.pg_policies

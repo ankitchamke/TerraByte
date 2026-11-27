@@ -74,17 +74,17 @@ async function expectSqlFailure(fn, codeOrPattern, message) {
 }
 
 // -----------------------------------------------------------------------------
-// TEST-15-06A: Migration Ledger, #47-#55 Immutability, Config Guard & Copy Lock
+// TEST-15-06A: Migration Ledger, #47-#56 Immutability, Config Guard & Copy Lock
 // -----------------------------------------------------------------------------
-test("TEST-15-06A: 55-migration ledger, immutable #47-#55 SHA-256 hashes, config.toml Prod lock & PrototypeStatusCard M6-D3", () => {
+test("TEST-15-06A: 56-migration ledger, immutable #47-#56 SHA-256 hashes, config.toml Prod lock & PrototypeStatusCard M6-D3", () => {
   const migDir = path.join(ROOT, "supabase/migrations");
   const files = fs
     .readdirSync(migDir)
     .filter((f) => f.endsWith(".sql"))
     .sort();
-  assert.equal(files.length, 55, `Expected exact 55 migrations (#01..#55), found ${files.length}`);
+  assert.equal(files.length, 56, `Expected exact 56 migrations (#01..#56), found ${files.length}`);
 
-  const expectedM1ToM7Hashes = {
+  const expectedM1ToM8Hashes = {
     "20261110000000_phase15_m1_hours_lifecycle_auth.sql":
       "42756D0E1A46B88EDB07B0DA5613B15683BAF7E1DB1C2813777E1A093C96940F",
     "20261110120000_phase15_m1_high01_facility_owner_deletion.sql":
@@ -103,9 +103,11 @@ test("TEST-15-06A: 55-migration ledger, immutable #47-#55 SHA-256 hashes, config
       "197A2CB8699A1DAB8D1A97925916C112C5A1FA2D91BA27A0E69C566FA3ACD606",
     "20261113000000_phase15_m7_catalog_admin_and_self_service.sql":
       "E75BC6E57324411B37A783F9DEA5A07AB2FB17D25E17DC03155B784431AD1BED",
+    "20261113120000_prod_cutover_security_parity.sql":
+      "FB17C58D2D377E13BD356FE3FF316F49829AA52586B01862E5AC96E402AD7274",
   };
 
-  for (const [fname, expectedSha] of Object.entries(expectedM1ToM7Hashes)) {
+  for (const [fname, expectedSha] of Object.entries(expectedM1ToM8Hashes)) {
     const full = path.join(migDir, fname);
     assert.ok(fs.existsSync(full), `Missing immutable Phase 15 migration ${fname}`);
     assert.equal(sha256File(full), expectedSha, `SHA-256 mismatch on ${fname}`);
@@ -157,6 +159,79 @@ test("TEST-15-06D: M6-D2 facility-capacity.ts removes synthetic 4-bay migration-
   assert.match(fcSrc, /export async function getFacilityReservations/);
   assert.match(fcSrc, /export async function getFacilityPhysicalOccupancy/);
   assert.match(fcSrc, /handleFacilityError\(/);
+});
+
+// -----------------------------------------------------------------------------
+// TEST-15-06F: Environment-Aware Quick-Demo Persona Resolution (src/lib/demo.ts)
+// -----------------------------------------------------------------------------
+test("TEST-15-06F: src/lib/demo.ts selects Staging vs Production demo personas cleanly", async () => {
+  const demoMod = await import("../src/lib/demo.ts");
+
+  // Default & Production URL resolve to @terrabyte.demo
+  assert.equal(demoMod.resolveDemoEnvironment({ supabaseUrl: "", appEnv: "" }), "production");
+  assert.equal(
+    demoMod.resolveDemoEnvironment({
+      supabaseUrl: "https://hwdrypkvszwrcraujctw.supabase.co",
+      appEnv: "production",
+    }),
+    "production",
+  );
+  // Production project URL must override an accidental staging mode flag
+  assert.equal(
+    demoMod.resolveDemoEnvironment({
+      supabaseUrl: "https://hwdrypkvszwrcraujctw.supabase.co",
+      appEnv: "staging",
+    }),
+    "production",
+  );
+  assert.deepEqual(
+    demoMod.getQuickDemoAccounts({
+      supabaseUrl: "https://hwdrypkvszwrcraujctw.supabase.co",
+    }),
+    {
+      farmer: { email: "farmer.nagpur@terrabyte.demo", pass: "TerraByte@2026" },
+      tech: { email: "tech.nagpur@terrabyte.demo", pass: "TerraByte@2026" },
+      admin: { email: "admin.nagpur@terrabyte.demo", pass: "TerraByte@2026" },
+    },
+  );
+
+  // Staging project URL or staging VITE_APP_ENV resolves to *.staging@terrabyte.app
+  assert.equal(
+    demoMod.resolveDemoEnvironment({
+      supabaseUrl: "https://ubqgvhcfmrvnmrbllcom.supabase.co",
+      appEnv: "production",
+    }),
+    "staging",
+  );
+  assert.equal(
+    demoMod.resolveDemoEnvironment({
+      supabaseUrl: "",
+      appEnv: "staging",
+    }),
+    "staging",
+  );
+  assert.deepEqual(
+    demoMod.getQuickDemoAccounts({
+      supabaseUrl: "https://ubqgvhcfmrvnmrbllcom.supabase.co",
+    }),
+    {
+      farmer: { email: "farmer.staging@terrabyte.app", pass: "TerraByte2026!Staging" },
+      tech: { email: "tech.staging@terrabyte.app", pass: "TerraByte2026!Staging" },
+      admin: { email: "admin.staging@terrabyte.app", pass: "TerraByte2026!Staging" },
+    },
+  );
+
+  // Both routes delegate to @/lib/demo cleanly without hardcoded staging passwords
+  for (const rel of ["src/routes/index.tsx", "src/routes/login.tsx"]) {
+    const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    assert.match(src, /from ["']@\/lib\/demo["']/, `${rel} must import @/lib/demo`);
+    assert.match(src, /getQuickDemoAccounts\(/, `${rel} must call getQuickDemoAccounts()`);
+    assert.doesNotMatch(
+      src,
+      /farmer\.staging@terrabyte\.app/,
+      `${rel} must not inline staging emails`,
+    );
+  }
 });
 
 // -----------------------------------------------------------------------------
@@ -260,6 +335,7 @@ test(
           const routineRes = await master.query(`
             SELECT p.proname, p.prorettype::regtype::text AS ret_type, r.rolname AS owner, p.prosecdef, p.proconfig,
                    pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_exec,
+                   pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_exec,
                    pg_catalog.has_function_privilege('public', p.oid, 'EXECUTE') AS public_exec
             FROM pg_catalog.pg_proc p
             JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
@@ -295,6 +371,23 @@ test(
               ['search_path=""'],
               `${r.proname} must set search_path=""`,
             );
+            if (r.proname === "recalculate_technician_rating") {
+              assert.equal(
+                r.anon_exec,
+                false,
+                "SEC-17-02: anon must NOT execute recalculate_technician_rating",
+              );
+              assert.equal(
+                r.auth_exec,
+                false,
+                "SEC-17-02: authenticated must NOT execute recalculate_technician_rating",
+              );
+              assert.equal(
+                r.public_exec,
+                false,
+                "SEC-17-02: public must NOT execute recalculate_technician_rating",
+              );
+            }
             if (callablePhase15.has(r.proname)) {
               assert.equal(r.owner, "postgres", `${r.proname} must be owned by postgres`);
               assert.equal(r.anon_exec, false, `anon must NOT execute ${r.proname}`);

@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   AlertTriangle,
   Calendar,
@@ -8,16 +8,28 @@ import {
   FileText,
   Gauge,
   PauseCircle,
+  Pencil,
   RefreshCw,
   ShieldAlert,
   Tractor,
+  Trash2,
   Wrench,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { btn, Card, ContextualBack, input, Label, StatusPill } from "@/components/tb";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { PreventivePackagesCard } from "@/components/preventive-packages-card";
 import {
+  deleteFarmerEquipment,
   getEquipmentById,
   getEquipmentHourCorrections,
   getEquipmentHourLogs,
@@ -33,6 +45,8 @@ import {
   type PrimaryCrop,
 } from "@/lib/services/equipment";
 import {
+  amendFarmerExternalMaintenance,
+  deleteFarmerExternalMaintenance,
   evaluateEquipmentAlerts,
   getEquipmentAlerts,
   getEquipmentExternalLogs,
@@ -85,6 +99,7 @@ const fmtDate = (d: string | number) =>
 
 function EquipmentDetail() {
   const { t } = useTranslation();
+  const nav = useNavigate();
   const { id } = Route.useParams();
   const { from, repairId } = Route.useSearch();
   const backTarget =
@@ -140,6 +155,18 @@ function EquipmentDetail() {
   const [extSummary, setExtSummary] = useState("");
   const [extProviderNote, setExtProviderNote] = useState("");
   const [savingExtLog, setSavingExtLog] = useState(false);
+
+  // M7: Equipment remove/archive dialog & unverified external log edit/delete state
+  const [showRemoveDialog, setShowRemoveDialog] = useState(false);
+  const [removingEquipment, setRemovingEquipment] = useState(false);
+  const [editingExtLogId, setEditingExtLogId] = useState<string | null>(null);
+  const [editExtDate, setEditExtDate] = useState("");
+  const [editExtHours, setEditExtHours] = useState("");
+  const [editExtRuleId, setEditExtRuleId] = useState("");
+  const [editExtSummary, setEditExtSummary] = useState("");
+  const [editExtProviderNote, setEditExtProviderNote] = useState("");
+  const [savingExtEdit, setSavingExtEdit] = useState(false);
+  const [deletingExtLogId, setDeletingExtLogId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -313,6 +340,96 @@ function EquipmentDetail() {
     }
   };
 
+  const handleConfirmRemoveEquipment = async () => {
+    if (!e || removingEquipment) return;
+    setRemovingEquipment(true);
+    try {
+      const res = await deleteFarmerEquipment(e.id);
+      toast.success(
+        res.action === "ARCHIVED"
+          ? t("phase15.equipmentRemoval.archivedToast")
+          : t("phase15.equipmentRemoval.deletedToast"),
+      );
+      setShowRemoveDialog(false);
+      await nav({ to: "/farmer/equipment" });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error(msg || "Failed to remove machine");
+    } finally {
+      setRemovingEquipment(false);
+    }
+  };
+
+  const startEditExternalLog = (log: ExternalMaintenanceLogRow) => {
+    setEditingExtLogId(log.id);
+    setEditExtDate(log.service_date);
+    setEditExtHours(String(log.meter_hours_at_service ?? 0));
+    setEditExtRuleId(log.rule_id || "");
+    setEditExtSummary(log.work_summary || "");
+    setEditExtProviderNote(log.provider_note || "");
+  };
+
+  const handleSaveExternalAmend = async () => {
+    if (!editingExtLogId || savingExtEdit) return;
+    const parsedMeter = editExtHours.trim() === "" ? NaN : Number(editExtHours.trim());
+    if (!editExtDate) {
+      toast.error("Please select a service date.");
+      return;
+    }
+    if (!Number.isInteger(parsedMeter) || parsedMeter < 0 || parsedMeter > 100000) {
+      toast.error("Meter hours must be a whole number between 0 and 100,000.");
+      return;
+    }
+    if (editExtSummary.trim().length < 5) {
+      toast.error("Please describe the work performed (at least 5 characters).");
+      return;
+    }
+
+    setSavingExtEdit(true);
+    try {
+      await amendFarmerExternalMaintenance({
+        logId: editingExtLogId,
+        serviceDate: editExtDate,
+        meterHours: parsedMeter,
+        workSummary: editExtSummary.trim(),
+        ruleId: editExtRuleId || null,
+        providerNote: editExtProviderNote.trim() || null,
+      });
+      toast.success(t("phase15.externalMaintenance.amendSuccess"));
+      setEditingExtLogId(null);
+      await loadData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error(msg || "Failed to update external maintenance log");
+    } finally {
+      setSavingExtEdit(false);
+    }
+  };
+
+  const handleDeleteExternalLog = async (logId: string) => {
+    if (deletingExtLogId) return;
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(t("phase15.externalMaintenance.deleteConfirm"))
+    ) {
+      return;
+    }
+    setDeletingExtLogId(logId);
+    try {
+      await deleteFarmerExternalMaintenance(logId);
+      toast.success(t("phase15.externalMaintenance.deleteSuccess"));
+      if (editingExtLogId === logId) {
+        setEditingExtLogId(null);
+      }
+      await loadData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error(msg || "Failed to delete external maintenance log");
+    } finally {
+      setDeletingExtLogId(null);
+    }
+  };
+
   const parsedHours = hoursInput.trim() === "" ? NaN : Number(hoursInput.trim());
   const isDownwardCorrection =
     Boolean(e) &&
@@ -450,8 +567,23 @@ function EquipmentDetail() {
                   {t("phase15.equipmentProfile.immobileBadge")}
                 </span>
               )}
+              {e.archived_at && (
+                <span className="rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
+                  Archived
+                </span>
+              )}
             </div>
           </div>
+          {!e.archived_at && (
+            <button
+              type="button"
+              onClick={() => setShowRemoveDialog(true)}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-soil-foreground/20 bg-soil-foreground/10 px-3 text-xs font-semibold text-soil-foreground hover:bg-destructive hover:text-destructive-foreground"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {t("phase15.equipmentRemoval.button")}
+            </button>
+          )}
         </div>
         <div className="grid grid-cols-4 border-t border-soil-foreground/10 text-center">
           {[
@@ -1092,6 +1224,117 @@ function EquipmentDetail() {
                     {t("phase15.externalMaintenance.historicalConflictNote")}
                   </p>
                 )}
+                {!e.archived_at && log.verification_status === "FARMER_REPORTED_UNVERIFIED" && (
+                  <div className="pt-1">
+                    {editingExtLogId === log.id ? (
+                      <div className="mt-2 space-y-2.5 rounded-lg border border-border bg-muted/30 p-3">
+                        <p className="font-semibold text-foreground">
+                          {t("phase15.externalMaintenance.editTitle")}
+                        </p>
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          <div>
+                            <Label>{t("phase15.externalMaintenance.serviceDateLabel")}</Label>
+                            <input
+                              type="date"
+                              max={todayIso}
+                              className={cn(input, "h-9 text-xs")}
+                              value={editExtDate}
+                              onChange={(ev) => setEditExtDate(ev.target.value)}
+                            />
+                          </div>
+                          <div>
+                            <Label>{t("phase15.externalMaintenance.meterHoursLabel")}</Label>
+                            <input
+                              className={cn(input, "h-9 text-xs")}
+                              inputMode="numeric"
+                              value={editExtHours}
+                              onChange={(ev) => setEditExtHours(ev.target.value)}
+                            />
+                          </div>
+                        </div>
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          <div>
+                            <Label>{t("phase15.externalMaintenance.ruleSelectLabel")}</Label>
+                            <select
+                              className={cn(input, "h-9 text-xs")}
+                              value={editExtRuleId}
+                              onChange={(ev) => setEditExtRuleId(ev.target.value)}
+                            >
+                              <option value="">
+                                {t("phase15.externalMaintenance.ruleNoneOption")}
+                              </option>
+                              {verifiedRules.map((rule) => (
+                                <option key={rule.id} value={rule.id}>
+                                  {rule.title_en}
+                                  {rule.interval_hours ? ` (${rule.interval_hours}h)` : ""}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <Label>{t("phase15.externalMaintenance.providerNoteLabel")}</Label>
+                            <input
+                              className={cn(input, "h-9 text-xs")}
+                              maxLength={250}
+                              value={editExtProviderNote}
+                              onChange={(ev) => setEditExtProviderNote(ev.target.value)}
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <Label>{t("phase15.externalMaintenance.workSummaryLabel")}</Label>
+                          <textarea
+                            rows={2}
+                            maxLength={500}
+                            className={cn(input, "text-xs")}
+                            value={editExtSummary}
+                            onChange={(ev) => setEditExtSummary(ev.target.value)}
+                          />
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={savingExtEdit}
+                            onClick={() => void handleSaveExternalAmend()}
+                            className={cn(btn.primary, "h-8 px-3 text-xs disabled:opacity-50")}
+                          >
+                            {savingExtEdit
+                              ? t("phase15.externalMaintenance.savingEditButton")
+                              : t("phase15.externalMaintenance.saveEditButton")}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingExtEdit}
+                            onClick={() => setEditingExtLogId(null)}
+                            className={cn(btn.ghost, "h-8 px-3 text-xs")}
+                          >
+                            {t("phase15.externalMaintenance.cancelEditButton")}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startEditExternalLog(log)}
+                          className="inline-flex h-7 items-center gap-1 rounded-md border border-border px-2.5 text-[11px] font-semibold hover:bg-muted"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          {t("phase15.externalMaintenance.editButton")}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deletingExtLogId === log.id}
+                          onClick={() => void handleDeleteExternalLog(log.id)}
+                          className="inline-flex h-7 items-center gap-1 rounded-md border border-destructive/30 px-2.5 text-[11px] font-semibold text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          {t("phase15.externalMaintenance.deleteButton")}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -1167,6 +1410,40 @@ function EquipmentDetail() {
           ))}
         </ol>
       </div>
+
+      <AlertDialog open={showRemoveDialog} onOpenChange={setShowRemoveDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("phase15.equipmentRemoval.dialogTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {activeRepair
+                ? t("phase15.equipmentRemoval.activeRepairBlocked")
+                : recs.length > 0 || extLogs.length > 0
+                  ? t("phase15.equipmentRemoval.dialogBodyHistory")
+                  : t("phase15.equipmentRemoval.dialogBodyClean")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removingEquipment}>
+              {t("phase15.equipmentRemoval.cancelButton")}
+            </AlertDialogCancel>
+            {!activeRepair && (
+              <button
+                type="button"
+                disabled={removingEquipment}
+                onClick={() => void handleConfirmRemoveEquipment()}
+                className={cn(btn.urgent, "h-10 px-4 text-sm font-semibold disabled:opacity-50")}
+              >
+                {removingEquipment
+                  ? t("phase15.equipmentRemoval.deletingButton")
+                  : recs.length > 0 || extLogs.length > 0
+                    ? t("phase15.equipmentRemoval.confirmArchiveButton")
+                    : t("phase15.equipmentRemoval.confirmDeleteButton")}
+              </button>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -153,6 +153,7 @@ export async function getFarmerEquipment(farmerId?: string): Promise<EquipmentRo
     .from("equipment")
     .select("*")
     .eq("farmer_id", resolvedFarmerId)
+    .is("archived_at", null)
     .order("created_at", { ascending: false });
 
   if (error) {
@@ -160,6 +161,42 @@ export async function getFarmerEquipment(farmerId?: string): Promise<EquipmentRo
   }
 
   return data ?? [];
+}
+
+export interface DeleteFarmerEquipmentResult {
+  action: "DELETED" | "ARCHIVED";
+  equipment_id: string;
+}
+
+/**
+ * Safely deletes clean equipment or soft-archives equipment with completed repair/service history (`M7-D2`).
+ * Blocks removal if an active repair request exists (`ACTIVE_REPAIR_EXISTS`).
+ */
+export async function deleteFarmerEquipment(
+  equipmentId: string,
+): Promise<DeleteFarmerEquipmentResult> {
+  if (!equipmentId) throw new Error("Equipment ID is required.");
+
+  const { data, error } = await supabase.rpc("delete_farmer_equipment", {
+    p_equipment_id: equipmentId,
+  });
+
+  if (error) {
+    if (error.message.includes("ACTIVE_REPAIR_EXISTS")) {
+      throw new Error(
+        "ACTIVE_REPAIR_EXISTS: Complete or cancel open repairs before removing this machine.",
+      );
+    }
+    if (error.message.includes("UNAUTHORIZED")) {
+      throw new Error("UNAUTHORIZED: Only the owning farmer may remove this machine.");
+    }
+    if (error.message.includes("NOT_FOUND")) {
+      throw new Error("NOT_FOUND: Equipment record could not be found.");
+    }
+    throw new Error(error.message);
+  }
+
+  return data as unknown as DeleteFarmerEquipmentResult;
 }
 
 /**

@@ -175,12 +175,34 @@ export const PHASE15_DICTIONARIES: Record<
         submittingButton: string;
         saveSuccess: string;
         emptyHistory: string;
+        editButton: string;
+        deleteButton: string;
+        editTitle: string;
+        saveEditButton: string;
+        savingEditButton: string;
+        cancelEditButton: string;
+        amendSuccess: string;
+        deleteConfirm: string;
+        deleteSuccess: string;
         syncStatusLabels: {
           ADVANCED_CURRENT_METER: string;
           MATCHED_CURRENT_METER: string;
           HISTORICAL_RETAINED_BELOW_CURRENT: string;
           HISTORICAL_CONFLICT_RETAINED: string;
         };
+      };
+      equipmentRemoval: {
+        button: string;
+        dialogTitle: string;
+        dialogBodyClean: string;
+        dialogBodyHistory: string;
+        activeRepairBlocked: string;
+        confirmDeleteButton: string;
+        confirmArchiveButton: string;
+        deletingButton: string;
+        cancelButton: string;
+        deletedToast: string;
+        archivedToast: string;
       };
       preventivePackages: {
         sectionTitle: string;
@@ -435,12 +457,38 @@ export const PHASE15_DICTIONARIES: Record<
         submittingButton: "Saving…",
         saveSuccess: "External maintenance log recorded.",
         emptyHistory: "No farmer-reported external service logs recorded yet.",
+        editButton: "Edit Log",
+        deleteButton: "Delete",
+        editTitle: "Edit External Maintenance Log",
+        saveEditButton: "Save Changes",
+        savingEditButton: "Updating…",
+        cancelEditButton: "Cancel",
+        amendSuccess: "External maintenance log updated and alerts recalculated.",
+        deleteConfirm:
+          "Delete this unverified external maintenance log and recalculate maintenance alerts?",
+        deleteSuccess: "External maintenance log deleted.",
         syncStatusLabels: {
           ADVANCED_CURRENT_METER: "Meter Advanced",
           MATCHED_CURRENT_METER: "Matched Meter",
           HISTORICAL_RETAINED_BELOW_CURRENT: "Historical Entry",
           HISTORICAL_CONFLICT_RETAINED: "Historical Conflict Retained",
         },
+      },
+      equipmentRemoval: {
+        button: "Remove Machine",
+        dialogTitle: "Remove or Archive Machine",
+        dialogBodyClean:
+          "This machine has no repair or service records. Removing it permanently deletes it from your farm fleet.",
+        dialogBodyHistory:
+          "This machine has completed repair or service history. Removing it archives the machine from your active fleet while preserving immutable service invoices.",
+        activeRepairBlocked:
+          "Complete or cancel all active repairs on this machine before removing it.",
+        confirmDeleteButton: "Delete Permanently",
+        confirmArchiveButton: "Archive Machine",
+        deletingButton: "Removing…",
+        cancelButton: "Cancel",
+        deletedToast: "Machine permanently deleted from your fleet.",
+        archivedToast: "Machine archived while preserving historical service records.",
       },
       preventivePackages: {
         sectionTitle: "Curated Preventive Service Packages",
@@ -701,12 +749,38 @@ export const PHASE15_DICTIONARIES: Record<
         submittingButton: "सहेजा जा रहा है…",
         saveSuccess: "बाहरी रखरखाव रिकॉर्ड सहेजा गया।",
         emptyHistory: "अभी तक कोई किसान-दर्ज बाहरी सर्विस लॉग नहीं है।",
+        editButton: "संपादित करें",
+        deleteButton: "हटाएं",
+        editTitle: "बाहरी रखरखाव लॉग संपादित करें",
+        saveEditButton: "परिवर्तन सहेजें",
+        savingEditButton: "अपडेट हो रहा है…",
+        cancelEditButton: "रद्द करें",
+        amendSuccess: "बाहरी रखरखाव लॉग अपडेट किया गया और अलर्ट पुनः गणना की गई।",
+        deleteConfirm:
+          "क्या आप इस अपुष्ट बाहरी रखरखाव लॉग को हटाकर अलर्ट पुनः गणना करना चाहते हैं?",
+        deleteSuccess: "बाहरी रखरखाव लॉग हटाया गया।",
         syncStatusLabels: {
           ADVANCED_CURRENT_METER: "मीटर आगे बढ़ाया",
           MATCHED_CURRENT_METER: "मीटर मेल खाया",
           HISTORICAL_RETAINED_BELOW_CURRENT: "पुराना रिकॉर्ड",
           HISTORICAL_CONFLICT_RETAINED: "मीटर अंतर सुरक्षित",
         },
+      },
+      equipmentRemoval: {
+        button: "मशीन हटाएं",
+        dialogTitle: "मशीन हटाएं या संग्रहीत करें",
+        dialogBodyClean:
+          "इस मशीन का कोई मरम्मत या सर्विस इतिहास नहीं है। इसे हटाने पर यह आपके बेड़े से स्थायी रूप से हट जाएगी।",
+        dialogBodyHistory:
+          "इस मशीन का पूर्ण मरम्मत या सर्विस इतिहास मौजूद है। हटाने पर यह सक्रिय सूची से संग्रहीत हो जाएगी और चालान सुरक्षित रहेंगे।",
+        activeRepairBlocked:
+          "इस मशीन को हटाने से पहले सभी सक्रिय मरम्मत अनुरोध पूर्ण या रद्द करें।",
+        confirmDeleteButton: "स्थायी रूप से हटाएं",
+        confirmArchiveButton: "मशीन संग्रहीत करें",
+        deletingButton: "हटाया जा रहा है…",
+        cancelButton: "रद्द करें",
+        deletedToast: "मशीन आपके बेड़े से स्थायी रूप से हटा दी गई।",
+        archivedToast: "मशीन संग्रहीत की गई और ऐतिहासिक सर्विस रिकॉर्ड सुरक्षित रखे गए।",
       },
       preventivePackages: {
         sectionTitle: "चयनित निवारक सर्विस पैकेज",
@@ -966,12 +1040,37 @@ export const PHASE15_DICTIONARIES: Record<
         submittingButton: "जतन करत आहे…",
         saveSuccess: "बाह्य देखभाल नोंद जतन झाली.",
         emptyHistory: "अद्याप कोणतीही शेतकरी-नोंदवलेली बाह्य सेवा नोंद नाही.",
+        editButton: "संपादित करा",
+        deleteButton: "हटवा",
+        editTitle: "बाह्य देखभाल नोंद संपादित करा",
+        saveEditButton: "बदल जतन करा",
+        savingEditButton: "अद्यतनित करत आहे…",
+        cancelEditButton: "रद्द करा",
+        amendSuccess: "बाह्य देखभाल नोंद सुधारली आणि अलर्ट पुन्हा मोजले गेले.",
+        deleteConfirm: "ही अपडताळलेली बाह्य देखभाल नोंद हटवून अलर्ट पुन्हा मोजायचे का?",
+        deleteSuccess: "बाह्य देखभाल नोंद हटवली.",
         syncStatusLabels: {
           ADVANCED_CURRENT_METER: "मीटर पुढे वाढवले",
           MATCHED_CURRENT_METER: "मीटर जुळले",
           HISTORICAL_RETAINED_BELOW_CURRENT: "जुनी नोंद",
           HISTORICAL_CONFLICT_RETAINED: "मीटर विसंगती जतन",
         },
+      },
+      equipmentRemoval: {
+        button: "यंत्र काढून टाका",
+        dialogTitle: "यंत्र काढून टाका किंवा संग्रहित करा",
+        dialogBodyClean:
+          "या यंत्राची कोणतीही दुरुस्ती किंवा सेवा नोंद नाही. काढून टाकल्यास ते कायमचे हटवले जाईल.",
+        dialogBodyHistory:
+          "या यंत्राची पूर्ण झालेली सेवा नोंद आहे. काढून टाकल्यास ते सक्रिय यादीतून संग्रहित केले जाईल आणि सेवा पावत्या सुरक्षित राहतील.",
+        activeRepairBlocked:
+          "हे यंत्र काढून टाकण्यापूर्वी सर्व सक्रिय दुरुस्ती कामे पूर्ण किंवा रद्द करा.",
+        confirmDeleteButton: "कायमचे हटवा",
+        confirmArchiveButton: "यंत्र संग्रहित करा",
+        deletingButton: "काढत आहे…",
+        cancelButton: "रद्द करा",
+        deletedToast: "यंत्र तुमच्या ताफ्यातून कायमचे हटवले गेले.",
+        archivedToast: "यंत्र संग्रहित केले गेले आणि ऐतिहासिक सेवा नोंदी सुरक्षित ठेवल्या.",
       },
       preventivePackages: {
         sectionTitle: "निवडक प्रतिबंधात्मक सेवा पॅकेजेस",

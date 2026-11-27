@@ -35,6 +35,7 @@ export type Database = {
     Tables: {
       equipment: {
         Row: {
+          archived_at: string | null;
           baseline_established_at: string;
           baseline_hours: number;
           created_at: string;
@@ -58,6 +59,7 @@ export type Database = {
           year: number | null;
         };
         Insert: {
+          archived_at?: string | null;
           baseline_established_at?: string;
           baseline_hours?: number;
           created_at?: string;
@@ -81,6 +83,7 @@ export type Database = {
           year?: number | null;
         };
         Update: {
+          archived_at?: string | null;
           baseline_established_at?: string;
           baseline_hours?: number;
           created_at?: string;
@@ -986,6 +989,7 @@ export type Database = {
       };
       technician_profiles: {
         Row: {
+          bio: string | null;
           brands: string[];
           created_at: string;
           distance_km: number;
@@ -1012,6 +1016,7 @@ export type Database = {
           primary_facility_id: string | null;
         };
         Insert: {
+          bio?: string | null;
           brands?: string[];
           created_at?: string;
           distance_km?: number;
@@ -1038,6 +1043,7 @@ export type Database = {
           primary_facility_id?: string | null;
         };
         Update: {
+          bio?: string | null;
           brands?: string[];
           created_at?: string;
           distance_km?: number;
@@ -2861,6 +2867,132 @@ export type Database = {
       prune_old_offline_mutation_receipts: {
         Args: {
           p_retention_days?: number;
+        };
+        Returns: Json;
+      };
+      delete_farmer_equipment: {
+        Args: {
+          p_equipment_id: string;
+        };
+        Returns: Json;
+      };
+      amend_farmer_external_maintenance: {
+        Args: {
+          p_log_id: string;
+          p_service_date: string;
+          p_meter_hours_at_service: number;
+          p_work_summary: string;
+          p_rule_id?: string | null;
+          p_provider_note?: string | null;
+        };
+        Returns: Database["public"]["Tables"]["external_maintenance_logs"]["Row"];
+      };
+      delete_farmer_external_maintenance: {
+        Args: {
+          p_log_id: string;
+        };
+        Returns: Json;
+      };
+      update_technician_self_profile: {
+        Args: {
+          p_workshop_name: string;
+          p_phone: string;
+          p_bio?: string | null;
+          p_brands?: string[] | null;
+          p_skills?: string[] | null;
+        };
+        Returns: Database["public"]["Tables"]["technician_profiles"]["Row"];
+      };
+      admin_list_farmers: {
+        Args: {
+          p_search?: string | null;
+        };
+        Returns: Json;
+      };
+      admin_get_farmer_detail: {
+        Args: {
+          p_farmer_id: string;
+        };
+        Returns: Json;
+      };
+      admin_save_preventive_rule: {
+        Args: {
+          p_id?: string | null;
+          p_rule_code?: string | null;
+          p_maintenance_profile?: string;
+          p_i18n_key?: string | null;
+          p_title_en?: string | null;
+          p_action_summary_en?: string | null;
+          p_interval_hours?: number | null;
+          p_max_days_fallback?: number | null;
+          p_due_soon_hours?: number | null;
+          p_due_soon_days?: number | null;
+          p_overdue_grace_hours?: number | null;
+          p_overdue_grace_days?: number | null;
+          p_season_affinity?: string;
+          p_source_reference?: string | null;
+          p_source_verified?: boolean;
+          p_is_active?: boolean;
+          p_sort_order?: number;
+        };
+        Returns: Database["public"]["Tables"]["preventive_maintenance_rules"]["Row"];
+      };
+      admin_save_vidarbha_advisory: {
+        Args: {
+          p_id?: string | null;
+          p_advisory_code?: string | null;
+          p_season_window?: string;
+          p_maintenance_profile?: string;
+          p_applicable_crops?: string[];
+          p_i18n_key?: string | null;
+          p_title_en?: string | null;
+          p_summary_en?: string | null;
+          p_priority?: number;
+          p_agronomic_reference?: string | null;
+          p_agronomic_validated?: boolean;
+          p_is_active?: boolean;
+        };
+        Returns: Database["public"]["Tables"]["vidarbha_crop_advisories"]["Row"];
+      };
+      admin_save_preventive_package: {
+        Args: {
+          p_id?: string | null;
+          p_package_code?: string | null;
+          p_maintenance_profile?: string;
+          p_rule_id?: string | null;
+          p_covered_rule_ids?: string[];
+          p_season_tag?: string;
+          p_i18n_key?: string | null;
+          p_title_en?: string | null;
+          p_description_en?: string;
+          p_scope_items?: Json;
+          p_checklist_template?: Json;
+          p_estimated_turnaround_label?: string;
+          p_is_active?: boolean;
+          p_sort_order?: number;
+        };
+        Returns: Database["public"]["Tables"]["preventive_service_packages"]["Row"];
+      };
+      admin_save_checklist_template: {
+        Args: {
+          p_id?: string | null;
+          p_template_code?: string | null;
+          p_maintenance_profile?: string;
+          p_request_type?: string;
+          p_i18n_key?: string | null;
+          p_title_en?: string | null;
+          p_items?: Json;
+          p_source_reference?: string | null;
+          p_source_verified?: boolean;
+          p_is_active?: boolean;
+          p_sort_order?: number;
+        };
+        Returns: Database["public"]["Tables"]["checklist_templates"]["Row"];
+      };
+      admin_delete_catalog_item: {
+        Args: {
+          p_catalog_type: string;
+          p_item_id: string;
         };
         Returns: Json;
       };

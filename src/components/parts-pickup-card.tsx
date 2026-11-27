@@ -31,7 +31,7 @@ import {
   type ServiceCentrePart,
   type ServiceCentrePartRequestDetail,
 } from "@/lib/services/parts-desk";
-import { actions, fmtTime, inr, useTB } from "@/lib/tb-store";
+import { fmtTime, inr } from "@/lib/tb-store";
 import { cn } from "@/lib/utils";
 
 export interface SourcingHoldItem {
@@ -64,7 +64,6 @@ export function PartsPickupCard({
   onOpenHoldWithPart,
   onUpdate,
 }: PartsPickupCardProps) {
-  const tb = useTB();
   const [internalRequests, setInternalRequests] = useState<ServiceCentrePartRequestDetail[]>([]);
   const [internalSourcingHolds, setInternalSourcingHolds] = useState<SourcingHoldItem[]>([]);
   const [catalog, setCatalog] = useState<ServiceCentrePart[]>([]);
@@ -84,13 +83,17 @@ export function PartsPickupCard({
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   // Update ETA state (Depot requisitions)
-  const [updateEtaTarget, setUpdateEtaTarget] = useState<ServiceCentrePartRequestDetail | null>(null);
+  const [updateEtaTarget, setUpdateEtaTarget] = useState<ServiceCentrePartRequestDetail | null>(
+    null,
+  );
   const [editEta, setEditEta] = useState("");
   const [editNotes, setEditNotes] = useState("");
   const [savingEta, setSavingEta] = useState(false);
 
   // Update ETA state (Sourcing holds)
-  const [updateSourcingEtaTarget, setUpdateSourcingEtaTarget] = useState<SourcingHoldItem | null>(null);
+  const [updateSourcingEtaTarget, setUpdateSourcingEtaTarget] = useState<SourcingHoldItem | null>(
+    null,
+  );
   const [editSourcingEta, setEditSourcingEta] = useState("");
   const [editSourcingNotes, setEditSourcingNotes] = useState("");
   const [savingSourcingEta, setSavingSourcingEta] = useState(false);
@@ -119,36 +122,17 @@ export function PartsPickupCard({
             const rawItems: any[] = Array.isArray(ph["items"])
               ? ph["items"]
               : ph["part"]
-                ? [{ id: ph["part"], part: ph["part"], reason: ph["reason"], eta: ph["eta"], status: "PENDING" }]
+                ? [
+                    {
+                      id: ph["part"],
+                      part: ph["part"],
+                      reason: ph["reason"],
+                      eta: ph["eta"],
+                      status: "PENDING",
+                    },
+                  ]
                 : [];
             const holds: SourcingHoldItem[] = rawItems
-              .filter((it: any) => {
-                const isDepot = reqsData.some(
-                  (r) =>
-                    r.id === it.id ||
-                    r.id.toLowerCase() === (it.id || "").toLowerCase() ||
-                    (it.partId && r.part_id === it.partId) ||
-                    r.part?.name?.toLowerCase() === (it.part || "").toLowerCase(),
-                );
-                return !isDepot && (it.status === "PENDING" || !it.status);
-              })
-              .map((it: any) => ({
-                id: it.id || it.part || "sourcing-hold",
-                part: it.part || "Spare part",
-                partId: it.partId ?? null,
-                quantity: it.quantity ?? 1,
-                reason: it.reason ?? undefined,
-                eta: it.eta ?? null,
-                status: it.status ?? "PENDING",
-                since: it.since ?? undefined,
-              }));
-            setInternalSourcingHolds(holds);
-          }
-        } else {
-          const rep = tb.repairs.find((x) => x.id === repairId || (x as any).jobNumber === repairId);
-          if (rep?.parts?.items) {
-            const rawDemoItems: any[] = rep.parts.items;
-            const holds: SourcingHoldItem[] = rawDemoItems
               .filter((it: any) => {
                 const isDepot = reqsData.some(
                   (r) =>
@@ -178,11 +162,11 @@ export function PartsPickupCard({
     } finally {
       setLoading(false);
     }
-  }, [repairId, propSourcingHolds, tb.repairs]);
+  }, [repairId, propSourcingHolds]);
 
   useEffect(() => {
     loadRequests();
-  }, [loadRequests, tb.serviceCentrePartRequests, tb.serviceCentreParts, tb.repairs]);
+  }, [loadRequests]);
 
   // Scoped Realtime updates
   useRepairTicketRealtime({
@@ -295,30 +279,14 @@ export function PartsPickupCard({
     if (!updateSourcingEtaTarget || !repairId) return;
     setSavingSourcingEta(true);
     try {
-      const isDemo =
-        !isUuid(repairId) ||
-        tb.repairs.some((x) => x.id === repairId || (x as any).jobNumber === repairId);
-
-      if (isDemo) {
-        actions.updatePartsEta(
-          repairId,
-          editSourcingEta.trim() || "ETA pending",
-          "technician",
-          updateSourcingEtaTarget.id,
-        );
-      }
-      try {
-        const noteVal = editSourcingNotes.trim();
-        await updatePartsEta(repairId, {
-          eta: editSourcingEta.trim() || "ETA pending",
-          requestId: updateSourcingEtaTarget.id,
-          itemId: updateSourcingEtaTarget.id,
-          partName: updateSourcingEtaTarget.part,
-          ...(noteVal ? { note: noteVal } : {}),
-        });
-      } catch (remoteErr) {
-        if (!isDemo) throw remoteErr;
-      }
+      const noteVal = editSourcingNotes.trim();
+      await updatePartsEta(repairId, {
+        eta: editSourcingEta.trim() || "ETA pending",
+        requestId: updateSourcingEtaTarget.id,
+        itemId: updateSourcingEtaTarget.id,
+        partName: updateSourcingEtaTarget.part,
+        ...(noteVal ? { note: noteVal } : {}),
+      });
 
       toast.success(`Sourcing ETA updated for ${updateSourcingEtaTarget.part}.`);
       setUpdateSourcingEtaTarget(null);
@@ -365,7 +333,8 @@ export function PartsPickupCard({
       </div>
 
       <p className="text-xs text-muted-foreground mb-3">
-        Request components available at the Nagpur Service Centre depot. Service Centre staff will prepare and confirm physical handoff.
+        Request components available at the Nagpur Service Centre depot. Service Centre staff will
+        prepare and confirm physical handoff.
       </p>
 
       {/* Success banner if parts were handed off */}
@@ -375,7 +344,8 @@ export function PartsPickupCard({
           <div>
             <p className="font-bold">Parts Handed Off from Service Centre</p>
             <p className="text-success/90">
-              One or more requested components have been confirmed handed off. Ready for installation on this machine.
+              One or more requested components have been confirmed handed off. Ready for
+              installation on this machine.
             </p>
           </div>
         </div>
@@ -389,7 +359,8 @@ export function PartsPickupCard({
             <span>Field &amp; External Sourcing Holds ({sourcingHolds.length})</span>
           </div>
           <p className="text-[11px] text-muted-foreground">
-            Components awaiting field delivery or external supplier sourcing. Not stocked in Nagpur depot inventory.
+            Components awaiting field delivery or external supplier sourcing. Not stocked in Nagpur
+            depot inventory.
           </p>
 
           <div className="space-y-2">
@@ -413,7 +384,12 @@ export function PartsPickupCard({
                   <div className="flex items-center gap-1.5 text-[11px] mt-0.5">
                     <Clock className="h-3 w-3 text-primary shrink-0" />
                     <span className="text-muted-foreground">Expected Arrival:</span>
-                    <span className={cn("font-medium", sh.eta ? "text-primary font-semibold" : "text-muted-foreground italic")}>
+                    <span
+                      className={cn(
+                        "font-medium",
+                        sh.eta ? "text-primary font-semibold" : "text-muted-foreground italic",
+                      )}
+                    >
                       {sh.eta ? formatEtaDateTime(sh.eta) : "ETA pending"}
                     </span>
                   </div>
@@ -486,27 +462,37 @@ export function PartsPickupCard({
                     Out of Depot Stock
                   </span>
                 )}
-                {req.part && req.part.stock_quantity > 0 && req.part.stock_quantity < req.quantity && (
-                  <span className="inline-block rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-bold text-warning-foreground">
-                    Insufficient Stock ({req.part.stock_quantity} on hand, {req.quantity} needed)
-                  </span>
-                )}
+                {req.part &&
+                  req.part.stock_quantity > 0 &&
+                  req.part.stock_quantity < req.quantity && (
+                    <span className="inline-block rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-bold text-warning-foreground">
+                      Insufficient Stock ({req.part.stock_quantity} on hand, {req.quantity} needed)
+                    </span>
+                  )}
                 <div className="flex items-center gap-1.5 text-[11px]">
                   <Clock className="h-3 w-3 text-primary shrink-0" />
                   <span className="text-muted-foreground">Expected Arrival:</span>
-                  <span className={cn("font-medium", req.estimated_arrival_at ? "text-primary font-semibold" : "text-muted-foreground italic")}>
-                    {req.estimated_arrival_at ? formatEtaDateTime(req.estimated_arrival_at) : "ETA pending"}
+                  <span
+                    className={cn(
+                      "font-medium",
+                      req.estimated_arrival_at
+                        ? "text-primary font-semibold"
+                        : "text-muted-foreground italic",
+                    )}
+                  >
+                    {req.estimated_arrival_at
+                      ? formatEtaDateTime(req.estimated_arrival_at)
+                      : "ETA pending"}
                   </span>
                 </div>
                 {req.eta_updated_at && (
                   <p className="text-[10px] text-muted-foreground">
-                    ETA set {req.eta_updater?.full_name ? `by ${req.eta_updater.full_name}` : ""} on {new Date(req.eta_updated_at).toLocaleDateString()}
+                    ETA set {req.eta_updater?.full_name ? `by ${req.eta_updater.full_name}` : ""} on{" "}
+                    {new Date(req.eta_updated_at).toLocaleDateString()}
                   </p>
                 )}
                 {req.notes && (
-                  <p className="text-[11px] italic text-muted-foreground">
-                    "{req.notes}"
-                  </p>
+                  <p className="text-[11px] italic text-muted-foreground">"{req.notes}"</p>
                 )}
               </div>
 
@@ -544,7 +530,8 @@ export function PartsPickupCard({
             <span>Field &amp; External Sourcing Holds ({sourcingHolds.length})</span>
           </div>
           <p className="text-[11px] text-muted-foreground">
-            Components awaiting field delivery or external supplier sourcing. Not stocked in Nagpur depot inventory.
+            Components awaiting field delivery or external supplier sourcing. Not stocked in Nagpur
+            depot inventory.
           </p>
 
           <div className="space-y-2">
@@ -568,7 +555,12 @@ export function PartsPickupCard({
                   <div className="flex items-center gap-1.5 text-[11px] mt-0.5">
                     <Clock className="h-3 w-3 text-primary shrink-0" />
                     <span className="text-muted-foreground">Expected Arrival:</span>
-                    <span className={cn("font-medium", sh.eta ? "text-primary font-semibold" : "text-muted-foreground italic")}>
+                    <span
+                      className={cn(
+                        "font-medium",
+                        sh.eta ? "text-primary font-semibold" : "text-muted-foreground italic",
+                      )}
+                    >
                       {sh.eta ? formatEtaDateTime(sh.eta) : "ETA pending"}
                     </span>
                   </div>
@@ -597,7 +589,8 @@ export function PartsPickupCard({
           <DialogHeader>
             <DialogTitle>Request Service Centre Part</DialogTitle>
             <DialogDescription>
-              Select a part from the Nagpur Service Centre depot. If unavailable, you can pause the repair and specify an arrival ETA.
+              Select a part from the Nagpur Service Centre depot. If unavailable, you can pause the
+              repair and specify an arrival ETA.
             </DialogDescription>
           </DialogHeader>
 
@@ -644,10 +637,7 @@ export function PartsPickupCard({
                           </p>
                           <div className="mt-1 flex flex-wrap gap-1">
                             {part.compatible_models.map((m) => (
-                              <span
-                                key={m}
-                                className="rounded bg-muted px-1.5 py-0.2 text-[10px]"
-                              >
+                              <span key={m} className="rounded bg-muted px-1.5 py-0.2 text-[10px]">
                                 {m}
                               </span>
                             ))}
@@ -774,11 +764,7 @@ export function PartsPickupCard({
             </button>
             <button
               type="button"
-              disabled={
-                submitting ||
-                !selectedPart ||
-                quantity <= 0
-              }
+              disabled={submitting || !selectedPart || quantity <= 0}
               onClick={handleRequestPart}
               className="rounded-lg bg-primary px-4 py-1.5 text-xs font-bold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
@@ -789,12 +775,17 @@ export function PartsPickupCard({
       </Dialog>
 
       {/* UPDATE ETA MODAL (DEPOT) */}
-      <Dialog open={Boolean(updateEtaTarget)} onOpenChange={(open) => !open && setUpdateEtaTarget(null)}>
+      <Dialog
+        open={Boolean(updateEtaTarget)}
+        onOpenChange={(open) => !open && setUpdateEtaTarget(null)}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Coordinate Expected Arrival (ETA)</DialogTitle>
             <DialogDescription>
-              Update expected delivery date &amp; time for {updateEtaTarget?.part?.name || "spare part"}. Updates repair hold timeline and farmer view in real time.
+              Update expected delivery date &amp; time for{" "}
+              {updateEtaTarget?.part?.name || "spare part"}. Updates repair hold timeline and farmer
+              view in real time.
             </DialogDescription>
           </DialogHeader>
 
@@ -841,12 +832,17 @@ export function PartsPickupCard({
       </Dialog>
 
       {/* UPDATE ETA MODAL (SOURCING HOLD) */}
-      <Dialog open={Boolean(updateSourcingEtaTarget)} onOpenChange={(open) => !open && setUpdateSourcingEtaTarget(null)}>
+      <Dialog
+        open={Boolean(updateSourcingEtaTarget)}
+        onOpenChange={(open) => !open && setUpdateSourcingEtaTarget(null)}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Coordinate Sourcing Hold Arrival (ETA)</DialogTitle>
             <DialogDescription>
-              Update expected delivery date &amp; time for {updateSourcingEtaTarget?.part || "component"}. Updates repair hold timeline and farmer view in real time.
+              Update expected delivery date &amp; time for{" "}
+              {updateSourcingEtaTarget?.part || "component"}. Updates repair hold timeline and
+              farmer view in real time.
             </DialogDescription>
           </DialogHeader>
 

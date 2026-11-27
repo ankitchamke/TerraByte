@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { meta } from "@/lib/seo";
 import { cn } from "@/lib/utils";
-import { ContextualBack, DemoTag } from "@/components/tb";
+import { ContextualBack } from "@/components/tb";
 import { useAuth } from "@/lib/auth";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
@@ -160,7 +160,6 @@ function FacilitiesManagement() {
             Governance of registered field workshops and public drop-off bay authorization.
           </p>
         </div>
-        <DemoTag />
       </div>
 
       {/* Quick Metrics Bar */}

@@ -11,6 +11,14 @@ export interface UpdateTechnicianWorkshopInput {
   workshopPhone?: string | null;
 }
 
+export interface UpdateTechnicianSelfProfileInput {
+  workshopName: string;
+  phone: string;
+  bio?: string | null;
+  brands?: string[];
+  skills?: string[];
+}
+
 /**
  * Updates the authenticated user's own profile record in public.profiles.
  * Enforces strict field whitelist to prevent touching security-sensitive fields (role, is_verified, etc.).
@@ -153,6 +161,80 @@ export async function updateTechnicianWorkshop(
     console.error("[TerraByte] Error updating workshop details:", error);
     throw new Error("Failed to update workshop details. Please try again.");
   }
+}
+
+/**
+ * Updates technician self-authored profile fields (workshop_name, phone, bio, brands, skills)
+ * via #55 SECURITY DEFINER RPC while keeping governance/rating columns protected.
+ */
+export async function updateTechnicianSelfProfile(
+  input: UpdateTechnicianSelfProfileInput,
+): Promise<{
+  workshop_name: string;
+  phone: string | null;
+  bio: string | null;
+  brands: string[];
+  skills: string[];
+}> {
+  const workshopName = input.workshopName.trim();
+  const phone = input.phone.trim();
+  if (!workshopName || workshopName.length < 2) {
+    throw new Error("Workshop name must be at least 2 characters.");
+  }
+  const digits = phone.replace(/[^0-9]/g, "");
+  if (digits.length < 10 || digits.length > 15) {
+    throw new Error("Valid workshop contact phone (10-15 digits) is required.");
+  }
+
+  const { data, error } = await supabase.rpc("update_technician_self_profile", {
+    p_workshop_name: workshopName,
+    p_phone: phone,
+    p_bio: input.bio?.trim() ? input.bio.trim() : null,
+    p_brands: input.brands ?? null,
+    p_skills: input.skills ?? null,
+  });
+
+  if (error) {
+    throw new Error(error.message || "Failed to update technician profile.");
+  }
+
+  return {
+    workshop_name: data.workshop_name,
+    phone: data.phone,
+    bio: data.bio ?? null,
+    brands: data.brands ?? [],
+    skills: data.skills ?? [],
+  };
+}
+
+/**
+ * Fetches editable workshop & self-profile details for the signed-in technician.
+ */
+export async function getTechnicianSelfProfileDetails(): Promise<{
+  workshop_name: string;
+  phone: string | null;
+  bio: string | null;
+  brands: string[];
+  skills: string[];
+} | null> {
+  const { data: sessionData } = await supabase.rpc("get_session_profile");
+  const profile = sessionData && sessionData.length > 0 ? sessionData[0] : null;
+  if (!profile) return null;
+
+  const { data: row, error } = await supabase
+    .from("technician_profiles")
+    .select("workshop_name, phone, bio, brands, skills")
+    .eq("profile_id", profile.id)
+    .maybeSingle();
+
+  if (error || !row) return null;
+  return {
+    workshop_name: row.workshop_name || "",
+    phone: row.phone ?? null,
+    bio: row.bio ?? null,
+    brands: row.brands ?? [],
+    skills: row.skills ?? [],
+  };
 }
 
 /**

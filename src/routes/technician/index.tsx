@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Card, DemoTag, StatusPill, useOnline } from "@/components/tb";
+import { Card, StatusPill, useOnline } from "@/components/tb";
 import { Badge } from "@/components/ui/badge";
 import { SyncOutboxDrawer } from "@/components/offline/sync-outbox-drawer";
 import {
@@ -281,7 +281,13 @@ function TechHome() {
               Sync Queue ({outboxItems.length})
             </Button>
           )}
-          <DemoTag />
+          <Link
+            to="/profile"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs font-semibold hover:bg-muted"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            Workshop Profile
+          </Link>
         </div>
       </div>
       {offlineSnapshotAt && (

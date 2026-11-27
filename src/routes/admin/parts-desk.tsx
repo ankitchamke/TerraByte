@@ -47,7 +47,7 @@ import {
 } from "@/lib/services/parts-desk";
 import { supabase } from "@/integrations/supabase/client";
 import { updatePartsEta } from "@/lib/services/repair-requests";
-import { actions, fmtTime, inr, useTB } from "@/lib/tb-store";
+import { fmtTime, inr } from "@/lib/tb-store";
 import { cn } from "@/lib/utils";
 
 export interface SourcingHoldDetail {
@@ -77,7 +77,6 @@ export const Route = createFileRoute("/admin/parts-desk")({
 type Tab = "requests" | "inventory" | "movements" | "sales";
 
 function PartsDesk() {
-  const tb = useTB();
   const [tab, setTab] = useState<Tab>("requests");
   const [parts, setParts] = useState<ServiceCentrePart[]>([]);
   const [requests, setRequests] = useState<ServiceCentrePartRequestDetail[]>([]);
@@ -156,7 +155,15 @@ function PartsDesk() {
             const rawItems: any[] = Array.isArray(ph["items"])
               ? (ph["items"] as any[])
               : ph["part"]
-                ? [{ id: ph["part"], part: ph["part"], reason: ph["reason"], eta: ph["eta"], status: "PENDING" }]
+                ? [
+                    {
+                      id: ph["part"],
+                      part: ph["part"],
+                      reason: ph["reason"],
+                      eta: ph["eta"],
+                      status: "PENDING",
+                    },
+                  ]
                 : [];
             for (const it of rawItems) {
               if (it.status === "PENDING" || !it.status) {
@@ -189,56 +196,6 @@ function PartsDesk() {
       } catch {
         // Non-fatal remote query error
       }
-
-      // Also inspect local/demo store repairs
-      try {
-        const demoWaiting = tb.repairs.filter(
-          (r) =>
-            r.parts &&
-            ["WAITING_FOR_PARTS", "IN_PROGRESS", "QUOTE_PENDING", "ACCEPTED"].includes(r.status),
-        );
-        for (const rep of demoWaiting) {
-          const repParts = rep.parts as any;
-          const rawItems: any[] = Array.isArray(repParts?.items)
-            ? repParts.items
-            : repParts?.part
-              ? [{ id: repParts.part, part: repParts.part, reason: repParts.reason, eta: repParts.eta, status: "PENDING" }]
-              : [];
-          for (const it of rawItems) {
-            if (it.status === "PENDING" || !it.status) {
-              const isDepotReq = requestsData.some(
-                (req) =>
-                  req.id === it.id ||
-                  req.id.toLowerCase() === (it.id || "").toLowerCase() ||
-                  (it.partId && req.part_id === it.partId),
-              );
-              const alreadyFound = discoveredHolds.some(
-                (sh) =>
-                  sh.repairId === rep.id &&
-                  (sh.id === it.id || sh.part.toLowerCase() === (it.part || "").toLowerCase()),
-              );
-              if (!isDepotReq && !alreadyFound) {
-                discoveredHolds.push({
-                  id: it.id || it.part,
-                  repairId: rep.id,
-                  jobNumber: (rep as any).jobNumber || rep.id,
-                  part: it.part || "Spare part",
-                  partId: it.partId || null,
-                  quantity: it.quantity || 1,
-                  reason: it.reason || repParts?.reason || "Waiting for parts delivery",
-                  eta: it.eta || repParts?.eta || "ETA pending",
-                  status: "PENDING",
-                  since: it.since || repParts?.since || Date.now(),
-                  technicianName: "Ramesh Kumar",
-                  location: rep.location || "Katol, Nagpur",
-                });
-              }
-            }
-          }
-        }
-      } catch {
-        // Non-fatal
-      }
       setSourcingHolds(discoveredHolds);
 
       if (partsData.length > 0 && partsData[0] && !receivePartId) {
@@ -252,33 +209,20 @@ function PartsDesk() {
     } finally {
       setLoading(false);
     }
-  }, [receivePartId, tb.repairs]);
+  }, [receivePartId]);
 
   useEffect(() => {
     loadData();
-  }, [
-    loadData,
-    tb.serviceCentreParts,
-    tb.serviceCentrePartRequests,
-    tb.serviceCentreStockAudit,
-    tb.serviceCentrePartSales,
-    tb.repairs,
-  ]);
+  }, [loadData]);
 
   // Keep Parts Desk records synchronized via Supabase Realtime across all active tabs/devices
   usePartsDeskRealtime({
     onUpdate: loadData,
   });
 
-  const pendingRequests = useMemo(
-    () => requests.filter((r) => r.status === "PENDING"),
-    [requests],
-  );
+  const pendingRequests = useMemo(() => requests.filter((r) => r.status === "PENDING"), [requests]);
 
-  const totalOnHand = useMemo(
-    () => parts.reduce((sum, p) => sum + p.stock_quantity, 0),
-    [parts],
-  );
+  const totalOnHand = useMemo(() => parts.reduce((sum, p) => sum + p.stock_quantity, 0), [parts]);
 
   const totalIssued = useMemo(
     () =>
@@ -293,10 +237,7 @@ function PartsDesk() {
     [sales],
   );
 
-  const lowStockCount = useMemo(
-    () => parts.filter((p) => p.stock_quantity <= 2).length,
-    [parts],
-  );
+  const lowStockCount = useMemo(() => parts.filter((p) => p.stock_quantity <= 2).length, [parts]);
 
   const filteredParts = useMemo(() => {
     if (!search.trim()) return parts;
@@ -466,38 +407,10 @@ function PartsDesk() {
         toast.success(`Arrival ETA updated for ${etaTarget.part?.name || "spare part"}.`);
         setEtaTarget(null);
       } else if (sourcingHoldTarget) {
-        const isDemo =
-          !isUuid(sourcingHoldTarget.repairId) ||
-          tb.repairs.some(
-            (x) =>
-              x.id === sourcingHoldTarget.repairId ||
-              (x as any).jobNumber === sourcingHoldTarget.repairId,
-          );
-        if (isDemo) {
-          actions.updatePartsEta(
-            sourcingHoldTarget.repairId,
-            newEta.trim() || "ETA pending",
-            "admin",
-            sourcingHoldTarget.id,
-          );
-        }
-        try {
-          await updatePartsEta(sourcingHoldTarget.repairId, {
-            eta: newEta.trim() || "ETA pending",
-            requestId: sourcingHoldTarget.id,
-          });
-        } catch {
-          // If remote DB missing or demo-only
-        }
-        if (typeof window !== "undefined" && typeof BroadcastChannel !== "undefined") {
-          try {
-            const bc = new BroadcastChannel("terrabyte_demo_store_sync");
-            bc.postMessage({ type: "STORE_UPDATED", event: "part_eta_updated" });
-            bc.close();
-          } catch {
-            // Ignore
-          }
-        }
+        await updatePartsEta(sourcingHoldTarget.repairId, {
+          eta: newEta.trim() || "ETA pending",
+          requestId: sourcingHoldTarget.id,
+        });
         toast.success(`Sourcing ETA updated for ${sourcingHoldTarget.part}.`);
         setSourcingHoldTarget(null);
       }
@@ -526,7 +439,8 @@ function PartsDesk() {
             </span>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            Nagpur Central Depot · Manage inventory, pickup requisitions, stock movements, and repair sales.
+            Nagpur Central Depot · Manage inventory, pickup requisitions, stock movements, and
+            repair sales.
           </p>
         </div>
 
@@ -569,9 +483,7 @@ function PartsDesk() {
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                 Pending Pickups
               </p>
-              <p className="mt-1 font-display text-2xl font-bold">
-                {pendingRequests.length}
-              </p>
+              <p className="mt-1 font-display text-2xl font-bold">{pendingRequests.length}</p>
             </div>
             <span className="rounded-xl bg-warning/15 p-2.5 text-warning-foreground">
               <Clock className="h-5 w-5" />
@@ -698,11 +610,13 @@ function PartsDesk() {
                           Out of Depot Stock
                         </span>
                       )}
-                      {req.part && req.part.stock_quantity > 0 && req.part.stock_quantity < req.quantity && (
-                        <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning-foreground">
-                          Insufficient Stock ({req.part.stock_quantity} available)
-                        </span>
-                      )}
+                      {req.part &&
+                        req.part.stock_quantity > 0 &&
+                        req.part.stock_quantity < req.quantity && (
+                          <span className="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning-foreground">
+                            Insufficient Stock ({req.part.stock_quantity} available)
+                          </span>
+                        )}
                       {req.part?.location && (
                         <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
                           Shelf: {req.part.location}
@@ -712,13 +626,24 @@ function PartsDesk() {
                     <div className="flex items-center gap-1.5 text-xs mt-1">
                       <Clock className="h-3.5 w-3.5 text-primary shrink-0" />
                       <span className="text-muted-foreground">Expected Arrival:</span>
-                      <span className={cn("font-medium", req.estimated_arrival_at ? "text-primary font-semibold" : "text-muted-foreground italic")}>
-                        {req.estimated_arrival_at ? formatEtaDateTime(req.estimated_arrival_at) : "ETA pending"}
+                      <span
+                        className={cn(
+                          "font-medium",
+                          req.estimated_arrival_at
+                            ? "text-primary font-semibold"
+                            : "text-muted-foreground italic",
+                        )}
+                      >
+                        {req.estimated_arrival_at
+                          ? formatEtaDateTime(req.estimated_arrival_at)
+                          : "ETA pending"}
                       </span>
                     </div>
                     {req.eta_updated_at && (
                       <p className="text-[11px] text-muted-foreground">
-                        ETA set {req.eta_updater?.full_name ? `by ${req.eta_updater.full_name}` : ""} on {new Date(req.eta_updated_at).toLocaleDateString()}
+                        ETA set{" "}
+                        {req.eta_updater?.full_name ? `by ${req.eta_updater.full_name}` : ""} on{" "}
+                        {new Date(req.eta_updated_at).toLocaleDateString()}
                       </p>
                     )}
                     <p className="text-xs text-muted-foreground">
@@ -734,12 +659,15 @@ function PartsDesk() {
                     </p>
                     <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
                       <MapPin className="h-3 w-3 text-primary shrink-0" />
-                      <span>Service Location: <span className="font-medium text-foreground">{req.repair?.location || "Field breakdown location"}</span></span>
+                      <span>
+                        Service Location:{" "}
+                        <span className="font-medium text-foreground">
+                          {req.repair?.location || "Field breakdown location"}
+                        </span>
+                      </span>
                     </p>
                     {req.notes && (
-                      <p className="text-xs italic text-muted-foreground">
-                        Note: "{req.notes}"
-                      </p>
+                      <p className="text-xs italic text-muted-foreground">Note: "{req.notes}"</p>
                     )}
                   </div>
 
@@ -785,7 +713,8 @@ function PartsDesk() {
                     Field &amp; External Sourcing Holds ({sourcingHolds.length})
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    Required components on field repairs awaiting delivery or external sourcing. Not held in depot stock.
+                    Required components on field repairs awaiting delivery or external sourcing. Not
+                    held in depot stock.
                   </p>
                 </div>
               </div>
@@ -814,7 +743,12 @@ function PartsDesk() {
                       <div className="flex items-center gap-1.5 text-xs mt-1">
                         <Clock className="h-3.5 w-3.5 text-primary shrink-0" />
                         <span className="text-muted-foreground">Expected Arrival:</span>
-                        <span className={cn("font-medium", sh.eta ? "text-primary font-semibold" : "text-muted-foreground italic")}>
+                        <span
+                          className={cn(
+                            "font-medium",
+                            sh.eta ? "text-primary font-semibold" : "text-muted-foreground italic",
+                          )}
+                        >
                           {sh.eta ? formatEtaDateTime(sh.eta) : "ETA pending"}
                         </span>
                       </div>
@@ -831,12 +765,13 @@ function PartsDesk() {
                       </p>
                       <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
                         <MapPin className="h-3 w-3 text-primary shrink-0" />
-                        <span>Service Location: <span className="font-medium text-foreground">{sh.location}</span></span>
+                        <span>
+                          Service Location:{" "}
+                          <span className="font-medium text-foreground">{sh.location}</span>
+                        </span>
                       </p>
                       {sh.reason && (
-                        <p className="text-xs italic text-muted-foreground">
-                          Note: "{sh.reason}"
-                        </p>
+                        <p className="text-xs italic text-muted-foreground">Note: "{sh.reason}"</p>
                       )}
                     </div>
 
@@ -984,36 +919,35 @@ function PartsDesk() {
 
               {/* Movement Type Filter Pills */}
               <div className="flex flex-wrap gap-1.5 text-xs font-semibold">
-                {["ALL", "RECEIVED", "ISSUED_TO_REPAIR", "RETURNED", "ADJUSTMENT"].map(
-                  (type) => (
-                    <button
-                      key={type}
-                      type="button"
-                      onClick={() => setMovementFilter(type)}
-                      className={cn(
-                        "rounded-lg px-2.5 py-1 transition-colors",
-                        movementFilter === type
-                          ? "bg-primary text-primary-foreground"
-                          : "border border-border text-muted-foreground hover:bg-muted",
-                      )}
-                    >
-                      {type === "ALL"
-                        ? "All Movements"
-                        : type === "RECEIVED"
-                          ? "Received"
-                          : type === "ISSUED_TO_REPAIR"
-                            ? "Issued to Repair"
-                            : type === "RETURNED"
-                              ? "Returned"
-                              : "Adjustments"}
-                    </button>
-                  ),
-                )}
+                {["ALL", "RECEIVED", "ISSUED_TO_REPAIR", "RETURNED", "ADJUSTMENT"].map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => setMovementFilter(type)}
+                    className={cn(
+                      "rounded-lg px-2.5 py-1 transition-colors",
+                      movementFilter === type
+                        ? "bg-primary text-primary-foreground"
+                        : "border border-border text-muted-foreground hover:bg-muted",
+                    )}
+                  >
+                    {type === "ALL"
+                      ? "All Movements"
+                      : type === "RECEIVED"
+                        ? "Received"
+                        : type === "ISSUED_TO_REPAIR"
+                          ? "Issued to Repair"
+                          : type === "RETURNED"
+                            ? "Returned"
+                            : "Adjustments"}
+                  </button>
+                ))}
               </div>
             </div>
 
             <p className="text-xs text-muted-foreground mb-4">
-              Immutable ledger of all incoming stock receipts, repair issues, unused returns, and manual adjustments.
+              Immutable ledger of all incoming stock receipts, repair issues, unused returns, and
+              manual adjustments.
             </p>
 
             {filteredMovements.length === 0 ? (
@@ -1068,9 +1002,7 @@ function PartsDesk() {
                         <td className="px-3 py-2 font-mono font-bold">
                           <span
                             className={
-                              log.change_quantity > 0
-                                ? "text-success"
-                                : "text-destructive"
+                              log.change_quantity > 0 ? "text-success" : "text-destructive"
                             }
                           >
                             {log.change_quantity > 0
@@ -1110,7 +1042,8 @@ function PartsDesk() {
               <div>
                 <h2 className="text-lg font-bold">Repair Sales & Sourcing History</h2>
                 <p className="text-xs text-muted-foreground">
-                  Durable sales records counting parts physically issued against farmer-approved quotes.
+                  Durable sales records counting parts physically issued against farmer-approved
+                  quotes.
                 </p>
               </div>
 
@@ -1175,7 +1108,9 @@ function PartsDesk() {
                 <CheckCircle2 className="mx-auto h-7 w-7 text-muted-foreground" />
                 <p className="font-semibold text-sm">No repair sales recorded yet</p>
                 <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                  A technician handoff is an issue to a repair. It is counted as a sale only when it is physically handed off against a farmer-approved quote line identifying this catalog part.
+                  A technician handoff is an issue to a repair. It is counted as a sale only when it
+                  is physically handed off against a farmer-approved quote line identifying this
+                  catalog part.
                 </p>
               </div>
             ) : (
@@ -1204,12 +1139,8 @@ function PartsDesk() {
                             {s.part?.part_number} · {s.part?.spec || "OEM"}
                           </p>
                         </td>
-                        <td className="px-3 py-2 font-bold font-mono">
-                          {s.quantity} units
-                        </td>
-                        <td className="px-3 py-2 font-mono">
-                          {inr(Number(s.unit_price))}
-                        </td>
+                        <td className="px-3 py-2 font-bold font-mono">{s.quantity} units</td>
+                        <td className="px-3 py-2 font-mono">{inr(Number(s.unit_price))}</td>
                         <td className="px-3 py-2 font-mono font-bold text-success">
                           {inr(Number(s.total_amount))}
                         </td>
@@ -1248,7 +1179,8 @@ function PartsDesk() {
           <DialogHeader>
             <DialogTitle>Confirm Part Handoff</DialogTitle>
             <DialogDescription>
-              Confirm physical handoff of the component to the technician. This will atomically decrement depot stock.
+              Confirm physical handoff of the component to the technician. This will atomically
+              decrement depot stock.
             </DialogDescription>
           </DialogHeader>
 
@@ -1270,7 +1202,9 @@ function PartsDesk() {
               </div>
 
               <div className="rounded-xl bg-primary/10 p-3 text-xs text-primary">
-                Technician <b>{handoffTarget.requester?.full_name}</b> will be notified that the component is ready for installation on repair <b>{handoffTarget.repair?.job_number}</b>.
+                Technician <b>{handoffTarget.requester?.full_name}</b> will be notified that the
+                component is ready for installation on repair{" "}
+                <b>{handoffTarget.repair?.job_number}</b>.
               </div>
             </div>
           )}
@@ -1372,7 +1306,8 @@ function PartsDesk() {
           <DialogHeader>
             <DialogTitle>Return Unused Part to Depot</DialogTitle>
             <DialogDescription>
-              Record an unused component returned from a field repair back into central depot inventory.
+              Record an unused component returned from a field repair back into central depot
+              inventory.
             </DialogDescription>
           </DialogHeader>
 
@@ -1448,15 +1383,13 @@ function PartsDesk() {
       </Dialog>
 
       {/* ADJUST STOCK MODAL */}
-      <Dialog
-        open={Boolean(adjustTarget)}
-        onOpenChange={(open) => !open && setAdjustTarget(null)}
-      >
+      <Dialog open={Boolean(adjustTarget)} onOpenChange={(open) => !open && setAdjustTarget(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Adjust Depot Stock</DialogTitle>
             <DialogDescription>
-              Record an inventory adjustment for {adjustTarget?.name}. An audit entry will be logged.
+              Record an inventory adjustment for {adjustTarget?.name}. An audit entry will be
+              logged.
             </DialogDescription>
           </DialogHeader>
 
@@ -1560,7 +1493,8 @@ function PartsDesk() {
             <DialogTitle>Coordinate Expected Arrival (ETA)</DialogTitle>
             <DialogDescription>
               Set or update expected delivery date &amp; time for{" "}
-              {etaTarget?.part?.name || sourcingHoldTarget?.part || "spare part"}. Updates the repair hold and farmer view in real time.
+              {etaTarget?.part?.name || sourcingHoldTarget?.part || "spare part"}. Updates the
+              repair hold and farmer view in real time.
             </DialogDescription>
           </DialogHeader>
 

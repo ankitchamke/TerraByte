@@ -74,17 +74,17 @@ async function expectSqlFailure(fn, codeOrPattern, message) {
 }
 
 // -----------------------------------------------------------------------------
-// TEST-15-06A: Migration Ledger, #47-#54 Immutability, Config Guard & Copy Lock
+// TEST-15-06A: Migration Ledger, #47-#55 Immutability, Config Guard & Copy Lock
 // -----------------------------------------------------------------------------
-test("TEST-15-06A: 54-migration ledger, immutable #47-#54 SHA-256 hashes, config.toml Prod lock & PrototypeStatusCard M6-D3", () => {
+test("TEST-15-06A: 55-migration ledger, immutable #47-#55 SHA-256 hashes, config.toml Prod lock & PrototypeStatusCard M6-D3", () => {
   const migDir = path.join(ROOT, "supabase/migrations");
   const files = fs
     .readdirSync(migDir)
     .filter((f) => f.endsWith(".sql"))
     .sort();
-  assert.equal(files.length, 54, `Expected exact 54 migrations (#01..#54), found ${files.length}`);
+  assert.equal(files.length, 55, `Expected exact 55 migrations (#01..#55), found ${files.length}`);
 
-  const expectedM1ToM5Hashes = {
+  const expectedM1ToM7Hashes = {
     "20261110000000_phase15_m1_hours_lifecycle_auth.sql":
       "42756D0E1A46B88EDB07B0DA5613B15683BAF7E1DB1C2813777E1A093C96940F",
     "20261110120000_phase15_m1_high01_facility_owner_deletion.sql":
@@ -101,9 +101,11 @@ test("TEST-15-06A: 54-migration ledger, immutable #47-#54 SHA-256 hashes, config
       "F06D7AD8953978DF151314293C3F31E12928B3C4DBFC1667377F600FE17BF142",
     "20261112120000_phase15_m5_offline_mutation_sync.sql":
       "197A2CB8699A1DAB8D1A97925916C112C5A1FA2D91BA27A0E69C566FA3ACD606",
+    "20261113000000_phase15_m7_catalog_admin_and_self_service.sql":
+      "E75BC6E57324411B37A783F9DEA5A07AB2FB17D25E17DC03155B784431AD1BED",
   };
 
-  for (const [fname, expectedSha] of Object.entries(expectedM1ToM5Hashes)) {
+  for (const [fname, expectedSha] of Object.entries(expectedM1ToM7Hashes)) {
     const full = path.join(migDir, fname);
     assert.ok(fs.existsSync(full), `Missing immutable Phase 15 migration ${fname}`);
     assert.equal(sha256File(full), expectedSha, `SHA-256 mismatch on ${fname}`);

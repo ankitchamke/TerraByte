@@ -118,6 +118,21 @@ export function HourGovernancePanel() {
   };
 
   const selectedMachine = fleet.find((eq) => eq.id === selectedEquipmentId) || null;
+  const parsedHours = moderatedHours.trim() === "" ? NaN : Number(moderatedHours.trim());
+  const isUnchangedHours =
+    Boolean(selectedMachine) &&
+    Number.isInteger(parsedHours) &&
+    parsedHours === selectedMachine?.operating_hours;
+  const isInvalidHours = !Number.isInteger(parsedHours) || parsedHours < 0 || parsedHours > 100000;
+  const isShortReason = reason.trim().length < 15;
+  const needsEvidenceRef = category === "METER_REPLACEMENT" && evidenceRef.trim().length < 5;
+  const canSubmitModeration =
+    Boolean(selectedMachine) &&
+    !isInvalidHours &&
+    !isUnchangedHours &&
+    !isShortReason &&
+    !needsEvidenceRef &&
+    !moderating;
 
   return (
     <section className="space-y-4 rounded-2xl border border-border bg-card p-5">
@@ -303,6 +318,11 @@ export function HourGovernancePanel() {
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
               />
+              {reason.trim().length > 0 && isShortReason && (
+                <p className="mt-1 text-[11px] font-medium text-warning-foreground">
+                  Moderation reason must be at least 15 characters ({reason.trim().length}/15).
+                </p>
+              )}
             </div>
 
             <div>
@@ -314,11 +334,22 @@ export function HourGovernancePanel() {
                 value={evidenceRef}
                 onChange={(e) => setEvidenceRef(e.target.value)}
               />
+              {category === "METER_REPLACEMENT" && needsEvidenceRef && (
+                <p className="mt-1 text-[11px] font-medium text-warning-foreground">
+                  Evidence reference (&gt;= 5 characters) is required for Meter Replacement.
+                </p>
+              )}
             </div>
+
+            {selectedMachine && isUnchangedHours && (
+              <p className="rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-[11px] font-medium text-warning-foreground">
+                New reading must differ from current meter ({selectedMachine.operating_hours} hrs).
+              </p>
+            )}
 
             <button
               type="button"
-              disabled={!selectedEquipmentId || moderating}
+              disabled={!canSubmitModeration}
               onClick={() => void handleModerate()}
               className={cn(btn.primary, "h-10 w-full text-xs disabled:opacity-50")}
             >

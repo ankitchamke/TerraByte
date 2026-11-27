@@ -41,7 +41,7 @@ export function AssessmentCard({ r, compact }: { r: Repair; compact?: boolean })
           <Sparkles className="h-4 w-4" /> Preliminary assessment
         </p>
         <span className="rounded-sm border border-dashed border-info/50 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-info">
-          Assistive · Demo engine
+          Assistive AI Assessment
         </span>
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">

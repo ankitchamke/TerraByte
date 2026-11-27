@@ -500,3 +500,71 @@ export async function getEquipmentVidarbhaAdvisories(
 
   return data ?? [];
 }
+
+export interface AmendExternalMaintenanceInput {
+  logId: string;
+  serviceDate: string;
+  meterHours: number;
+  workSummary: string;
+  ruleId?: string | null;
+  providerNote?: string | null;
+}
+
+export interface DeleteExternalMaintenanceResult {
+  deleted: boolean;
+  log_id: string;
+  equipment_id: string;
+  alerts_recalculated: number;
+}
+
+/**
+ * Amends a farmer-reported unverified external maintenance log and recalculates alert anchors.
+ */
+export async function amendFarmerExternalMaintenance(
+  input: AmendExternalMaintenanceInput,
+): Promise<ExternalMaintenanceLogRow> {
+  if (!input.logId) throw new Error("External maintenance log ID is required.");
+  if (!input.serviceDate) throw new Error("INVALID_SERVICE_DATE: Service date is required.");
+  if (!Number.isInteger(input.meterHours) || input.meterHours < 0 || input.meterHours > 100000) {
+    throw new Error("INVALID_HOURS: Meter hours must be a whole number between 0 and 100,000.");
+  }
+
+  const trimmedSummary = input.workSummary?.trim() || "";
+  if (trimmedSummary.length < 5 || trimmedSummary.length > 500) {
+    throw new Error("INVALID_WORK_SUMMARY: Work summary must be between 5 and 500 characters.");
+  }
+
+  const { data, error } = await supabase.rpc("amend_farmer_external_maintenance", {
+    p_log_id: input.logId,
+    p_service_date: input.serviceDate,
+    p_meter_hours_at_service: input.meterHours,
+    p_work_summary: trimmedSummary,
+    p_rule_id: input.ruleId ?? null,
+    p_provider_note: input.providerNote?.trim() || null,
+  });
+
+  if (error) {
+    throw mapPreventiveRpcError(error.message);
+  }
+
+  return data;
+}
+
+/**
+ * Deletes a farmer-reported unverified external maintenance log and recalculates preventive alert anchors.
+ */
+export async function deleteFarmerExternalMaintenance(
+  logId: string,
+): Promise<DeleteExternalMaintenanceResult> {
+  if (!logId) throw new Error("External maintenance log ID is required.");
+
+  const { data, error } = await supabase.rpc("delete_farmer_external_maintenance", {
+    p_log_id: logId,
+  });
+
+  if (error) {
+    throw mapPreventiveRpcError(error.message);
+  }
+
+  return data as unknown as DeleteExternalMaintenanceResult;
+}

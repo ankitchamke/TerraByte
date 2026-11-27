@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AlertTriangle, ChevronRight, Clock, History, Phone, Plus, Tractor } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { btn, Card, DemoTag, Label, StatusPill } from "@/components/tb";
+import { btn, Card, Label, StatusPill } from "@/components/tb";
 import { useAuth } from "@/lib/auth";
 import { useRepairListRealtime } from "@/hooks/use-repair-realtime";
 import { getFarmerEquipment, type EquipmentRow } from "@/lib/services/equipment";
@@ -9,7 +9,10 @@ import {
   getFleetDueAlertCounts,
   type FleetAlertCountSummary,
 } from "@/lib/services/preventive-maintenance";
-import { getFarmerRepairRequests, type RepairRequestWithEquipment } from "@/lib/services/repair-requests";
+import {
+  getFarmerRepairRequests,
+  type RepairRequestWithEquipment,
+} from "@/lib/services/repair-requests";
 import { meta } from "@/lib/seo";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/lib/i18n";
@@ -80,15 +83,11 @@ function FarmerHome() {
     enabled: Boolean(farmerId),
   });
 
-  const farmerName = profile?.full_name?.trim()
-    ? profile.full_name.trim().split(" ")[0]
-    : "Farmer";
+  const farmerName = profile?.full_name?.trim() ? profile.full_name.trim().split(" ")[0] : "Farmer";
 
   // Prioritize genuinely active repairs currently moving through the workflow.
   // Completed repairs belong in Service History and machine records.
-  const active = repairs.filter(
-    (r) => r.status !== "CANCELLED" && r.status !== "COMPLETED"
-  );
+  const active = repairs.filter((r) => r.status !== "CANCELLED" && r.status !== "COMPLETED");
 
   return (
     <div className="space-y-6">
@@ -97,23 +96,24 @@ function FarmerHome() {
           <p className="text-sm text-muted-foreground">{t("dashboard.greeting")}</p>
           <h1 className="truncate text-3xl font-bold">{farmerName}</h1>
         </div>
-        <div className="flex items-center gap-2">
-          <DemoTag />
-        </div>
       </div>
 
       {loadingRepairs ? (
-        <div className="py-6 text-center text-sm text-muted-foreground">{t("dashboard.checkingRepairs")}</div>
+        <div className="py-6 text-center text-sm text-muted-foreground">
+          {t("dashboard.checkingRepairs")}
+        </div>
       ) : (
         active.map((r) => {
           const paused = r.status === "WAITING_FOR_PARTS";
           const isUnassignedRequest = r.status === "REQUESTED" && !r.technician_id;
           const needsAction =
-            r.status === "QUOTE_PENDING" ||
-            r.status === "QUOTE_REVISED" ||
-            isUnassignedRequest;
-          const assessment = (r.assessment && typeof r.assessment === "object" ? r.assessment : {}) as any;
-          const partsHold = (r.parts_hold && typeof r.parts_hold === "object" ? r.parts_hold : null) as any;
+            r.status === "QUOTE_PENDING" || r.status === "QUOTE_REVISED" || isUnassignedRequest;
+          const assessment = (
+            r.assessment && typeof r.assessment === "object" ? r.assessment : {}
+          ) as any;
+          const partsHold = (
+            r.parts_hold && typeof r.parts_hold === "object" ? r.parts_hold : null
+          ) as any;
 
           return (
             <Link
@@ -122,11 +122,7 @@ function FarmerHome() {
               params={{ id: r.job_number || r.id }}
               className={cn(
                 "block overflow-hidden rounded-2xl border-2 bg-card",
-                paused
-                  ? "border-warning"
-                  : needsAction
-                    ? "border-accent"
-                    : "border-primary/40"
+                paused ? "border-warning" : needsAction ? "border-accent" : "border-primary/40",
               )}
             >
               <div
@@ -136,7 +132,7 @@ function FarmerHome() {
                     ? "bg-warning text-warning-foreground"
                     : needsAction
                       ? "bg-accent text-accent-foreground"
-                      : "bg-primary text-primary-foreground"
+                      : "bg-primary text-primary-foreground",
                 )}
               >
                 {paused ? <AlertTriangle className="h-4 w-4" /> : <Clock className="h-4 w-4" />}
@@ -168,13 +164,16 @@ function FarmerHome() {
                   <p className="mt-3 rounded-xl bg-warning/15 p-3 text-sm">
                     <b>{t("dashboard.waitingForPart")}</b> {partsHold.part || t("common.details")}
                     <br />
-                    <b>{t("dashboard.arrives")}</b> {partsHold.eta || partsHold.revisedCompletion || t("dashboard.pendingSupplier")}
+                    <b>{t("dashboard.arrives")}</b>{" "}
+                    {partsHold.eta || partsHold.revisedCompletion || t("dashboard.pendingSupplier")}
                   </p>
                 )}
                 <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
                   <div>
                     <Label>{t("common.technician")}</Label>
-                    <p className="font-semibold">{r.technician?.full_name ?? t("common.notAssigned")}</p>
+                    <p className="font-semibold">
+                      {r.technician?.full_name ?? t("common.notAssigned")}
+                    </p>
                   </div>
                   <div>
                     <Label>{t("dashboard.expectedReady")}</Label>
@@ -186,7 +185,9 @@ function FarmerHome() {
                   </div>
                 </div>
                 <span className={cn(btn.primary, "mt-4 w-full")}>
-                  {isUnassignedRequest ? t("dashboard.sendRequestToTech") : t("dashboard.viewRepair")}{" "}
+                  {isUnassignedRequest
+                    ? t("dashboard.sendRequestToTech")
+                    : t("dashboard.viewRepair")}{" "}
                   <ChevronRight className="h-4 w-4" />
                 </span>
               </div>
@@ -197,7 +198,11 @@ function FarmerHome() {
 
       <Link
         to="/farmer/report-breakdown"
-        className={cn(btn.urgent, "w-full", !loadingRepairs && active.length === 0 ? "h-24 text-xl" : "")}
+        className={cn(
+          btn.urgent,
+          "w-full",
+          !loadingRepairs && active.length === 0 ? "h-24 text-xl" : "",
+        )}
       >
         <AlertTriangle className="h-6 w-6" /> {t("dashboard.reportBreakdownBtn")}
       </Link>
@@ -218,7 +223,9 @@ function FarmerHome() {
           </Link>
         </div>
         {loadingEquipment ? (
-          <div className="py-6 text-center text-sm text-muted-foreground">{t("dashboard.loadingMachines")}</div>
+          <div className="py-6 text-center text-sm text-muted-foreground">
+            {t("dashboard.loadingMachines")}
+          </div>
         ) : equipment.length === 0 ? (
           <Card className="py-6 text-center text-sm text-muted-foreground">
             {t("dashboard.noMachinesYet")}{" "}
@@ -239,7 +246,11 @@ function FarmerHome() {
                   className="flex items-center gap-4 rounded-2xl border border-border bg-card p-4 hover:border-primary/50"
                 >
                   {e.photo_url ? (
-                    <img src={e.photo_url} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />
+                    <img
+                      src={e.photo_url}
+                      alt=""
+                      className="h-14 w-14 shrink-0 rounded-xl object-cover"
+                    />
                   ) : (
                     <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-muted">
                       <Tractor className="h-7 w-7 text-muted-foreground" />
@@ -250,7 +261,8 @@ function FarmerHome() {
                       {e.make} {e.model}
                     </p>
                     <p className="text-sm text-muted-foreground">
-                      {t(`equipmentTypes.${e.type}`, e.type)} · {e.year ?? "—"} · {(e.operating_hours ?? 0).toLocaleString("en-IN")} {t("common.hrs")}
+                      {t(`equipmentTypes.${e.type}`, e.type)} · {e.year ?? "—"} ·{" "}
+                      {(e.operating_hours ?? 0).toLocaleString("en-IN")} {t("common.hrs")}
                     </p>
                     {dueSummary && dueSummary.dueCount > 0 && (
                       <p
@@ -270,7 +282,7 @@ function FarmerHome() {
                       "shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold",
                       e.status === "Operational"
                         ? "bg-success/15 text-success"
-                        : "bg-destructive/15 text-destructive"
+                        : "bg-destructive/15 text-destructive",
                     )}
                   >
                     {e.status === "Operational" ? t("common.operational") : t("common.broken")}

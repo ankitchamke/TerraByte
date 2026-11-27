@@ -19,14 +19,16 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Card, ContextualBack, Label, Shell, btn, input } from "@/components/tb";
 import { refreshProfile, signOut, useAuth, type AppRole } from "@/lib/auth";
+import { isDesignatedDemoAccount } from "@/lib/services/demo";
 import { meta } from "@/lib/seo";
 import { supabase } from "@/integrations/supabase/client";
 import {
   deleteUserAccount,
   AccountDeletionBlockedError,
+  getTechnicianSelfProfileDetails,
   getTechnicianWorkshopDetails,
   updateProfile,
-  updateTechnicianWorkshop,
+  updateTechnicianSelfProfile,
 } from "@/lib/services/profile";
 import { cn } from "@/lib/utils";
 
@@ -45,9 +47,12 @@ function ProfilePage() {
   const [phone, setPhone] = useState("");
   const [village, setVillage] = useState("");
 
-  // Technician-specific workshop state
+  // Technician-specific workshop & self-profile state
   const [workshopName, setWorkshopName] = useState("");
   const [workshopPhone, setWorkshopPhone] = useState("");
+  const [workshopBio, setWorkshopBio] = useState("");
+  const [brandsText, setBrandsText] = useState("");
+  const [skillsText, setSkillsText] = useState("");
   const [loadingWorkshop, setLoadingWorkshop] = useState(false);
 
   // Submission state
@@ -56,7 +61,7 @@ function ProfilePage() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // Account Security state
-  const isDemoAccount = Boolean(email?.endsWith("@terrabyte.demo") || Boolean(profile?.demo_code));
+  const isDemoAccount = isDesignatedDemoAccount(email);
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -95,12 +100,21 @@ function ProfilePage() {
 
     let isMounted = true;
     setLoadingWorkshop(true);
-    void getTechnicianWorkshopDetails()
-      .then((details) => {
+    void Promise.all([
+      getTechnicianSelfProfileDetails().catch(() => null),
+      getTechnicianWorkshopDetails().catch(() => null),
+    ])
+      .then(([selfDetails, workshopDetails]) => {
         if (!isMounted) return;
-        if (details) {
-          setWorkshopName(details.workshop_name || "");
-          setWorkshopPhone(details.phone || "");
+        const source = selfDetails || workshopDetails;
+        if (source) {
+          setWorkshopName(source.workshop_name || "");
+          setWorkshopPhone(source.phone || "");
+        }
+        if (selfDetails) {
+          setWorkshopBio(selfDetails.bio || "");
+          setBrandsText(selfDetails.brands.join(", "));
+          setSkillsText(selfDetails.skills.join(", "));
         }
       })
       .finally(() => {
@@ -167,11 +181,30 @@ function ProfilePage() {
         village: village.trim() || null,
       });
 
-      // 2. If technician, update workshop information
+      // 2. If technician, update workshop & self-authored profile via governed RPC
       if (role === "technician") {
-        await updateTechnicianWorkshop({
+        const effectivePhone = (workshopPhone || phone).trim();
+        if (!effectivePhone) {
+          throw new Error(
+            "A 10-digit workshop or personal contact phone is required for technicians.",
+          );
+        }
+        const splitTags = (raw: string) =>
+          Array.from(
+            new Set(
+              raw
+                .split(",")
+                .map((s) => s.trim())
+                .filter(Boolean),
+            ),
+          ).slice(0, 12);
+
+        await updateTechnicianSelfProfile({
           workshopName: workshopName.trim(),
-          workshopPhone: workshopPhone.trim() || null,
+          phone: effectivePhone,
+          bio: workshopBio.trim() || null,
+          brands: splitTags(brandsText),
+          skills: splitTags(skillsText),
         });
       }
 
@@ -541,7 +574,7 @@ function ProfilePage() {
                   </div>
 
                   <div>
-                    <Label>Workshop Landline / Alternate Phone</Label>
+                    <Label>Workshop Contact Phone</Label>
                     <input
                       type="tel"
                       disabled={saving}
@@ -553,6 +586,50 @@ function ProfilePage() {
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       Public workshop contact number shown on quotes and service cards.
                     </p>
+                  </div>
+
+                  <div>
+                    <Label>Workshop Bio &amp; Field Experience (optional)</Label>
+                    <textarea
+                      rows={3}
+                      maxLength={500}
+                      disabled={saving}
+                      value={workshopBio}
+                      onChange={(e) => setWorkshopBio(e.target.value)}
+                      placeholder="Describe your years of field experience, tractor specialization, and service area…"
+                      className={input}
+                    />
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      Max 500 characters ({workshopBio.trim().length}/500).
+                    </p>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <Label>Serviced Brands (comma-separated, max 12)</Label>
+                      <input
+                        type="text"
+                        disabled={saving}
+                        value={brandsText}
+                        onChange={(e) => setBrandsText(e.target.value)}
+                        placeholder="e.g. Mahindra, Swaraj, John Deere"
+                        className={input}
+                      />
+                    </div>
+                    <div>
+                      <Label>Declared Skills (comma-separated, max 12)</Label>
+                      <input
+                        type="text"
+                        disabled={saving}
+                        value={skillsText}
+                        onChange={(e) => setSkillsText(e.target.value)}
+                        placeholder="e.g. Hydraulics, Engine Overhaul, PTO"
+                        className={input}
+                      />
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        KYC badge and Service Centre-verified skills stay separately governed.
+                      </p>
+                    </div>
                   </div>
 
                   {/* Verification Status Notice */}

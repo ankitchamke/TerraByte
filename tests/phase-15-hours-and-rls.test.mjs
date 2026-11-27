@@ -2473,6 +2473,85 @@ test(
           }
         }
 
+        // 15 M7 routines (#55) owned by postgres with search_path='', PUBLIC/anon revoked & exact grants
+        const m7Routines15Spec = [
+          { name: "guard_equipment_mutation", secdef: false, auth: false, sr: false },
+          {
+            name: "guard_external_maintenance_logs_mutation",
+            secdef: false,
+            auth: false,
+            sr: false,
+          },
+          { name: "evaluate_equipment_maintenance_alerts", secdef: true, auth: true, sr: true },
+          { name: "delete_farmer_equipment", secdef: true, auth: true, sr: false },
+          { name: "amend_farmer_external_maintenance", secdef: true, auth: true, sr: false },
+          { name: "delete_farmer_external_maintenance", secdef: true, auth: true, sr: false },
+          { name: "update_technician_self_profile", secdef: true, auth: true, sr: false },
+          { name: "admin_list_farmers", secdef: true, auth: true, sr: false },
+          { name: "admin_get_farmer_detail", secdef: true, auth: true, sr: false },
+          { name: "admin_save_preventive_rule", secdef: true, auth: true, sr: true },
+          { name: "admin_save_vidarbha_advisory", secdef: true, auth: true, sr: true },
+          { name: "admin_save_preventive_package", secdef: true, auth: true, sr: true },
+          { name: "admin_save_checklist_template", secdef: true, auth: true, sr: true },
+          { name: "admin_delete_catalog_item", secdef: true, auth: true, sr: true },
+          { name: "reset_demo_data", secdef: true, auth: true, sr: true },
+        ];
+        const procResM7 = await master.query(
+          `SELECT
+             p.proname,
+             r.rolname AS fn_owner,
+             p.prosecdef,
+             p.proconfig,
+             pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_exec,
+             EXISTS (
+               SELECT 1 FROM pg_catalog.aclexplode(COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))) a
+               WHERE a.grantee = 0
+             ) AS public_exec,
+             pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') AS auth_exec,
+             pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE') AS sr_exec,
+             COALESCE(
+               (SELECT pg_catalog.jsonb_agg(DISTINCT g.rolname)
+                FROM pg_catalog.aclexplode(COALESCE(p.proacl, ARRAY[]::aclitem[])) a
+                JOIN pg_catalog.pg_roles g ON g.oid = a.grantor
+                WHERE a.grantee <> p.proowner),
+               '[]'::jsonb
+             ) AS acl_grantors
+           FROM pg_catalog.pg_proc p
+           JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+           JOIN pg_catalog.pg_roles r ON r.oid = p.proowner
+           WHERE n.nspname = 'public'
+             AND p.proname = ANY($1::text[])
+           ORDER BY p.proname;`,
+          [m7Routines15Spec.map((s) => s.name)],
+        );
+        assert.equal(
+          procResM7.rows.length,
+          15,
+          "All 15 M7 (#55) routines must exist in public schema",
+        );
+        for (const spec of m7Routines15Spec) {
+          const fn = procResM7.rows.find((row) => row.proname === spec.name);
+          assert.ok(fn, `Missing M7 routine ${spec.name}`);
+          assert.equal(fn.fn_owner, "postgres", `${spec.name} must be owned by postgres`);
+          assert.ok(
+            Array.isArray(fn.proconfig) &&
+              fn.proconfig.some((e) => e === 'search_path=""' || e === "search_path="),
+            `${spec.name} must pin SET search_path = ''`,
+          );
+          assert.equal(fn.prosecdef, spec.secdef, `${spec.name} prosecdef mismatch`);
+          assert.equal(fn.anon_exec, false, `anon must lack EXECUTE on ${spec.name}`);
+          assert.equal(fn.public_exec, false, `PUBLIC must lack EXECUTE on ${spec.name}`);
+          if (spec.auth) {
+            assert.equal(fn.auth_exec, true, `authenticated must have EXECUTE on ${spec.name}`);
+          }
+          if (spec.sr) {
+            assert.equal(fn.sr_exec, true, `service_role must have EXECUTE on ${spec.name}`);
+          }
+          for (const g of fn.acl_grantors) {
+            assert.equal(g, "postgres", `${spec.name} non-owner ACL grantor must be postgres`);
+          }
+        }
+
         const trgRes = await master.query(
           `SELECT n.nspname, c.relname, t.tgname, t.tgenabled, p.proname, r.rolname AS fn_owner
            FROM pg_catalog.pg_trigger t

@@ -221,22 +221,6 @@ export function RoleGuard({
   return <>{children}</>;
 }
 
-export function DemoTag({ className }: { className?: string }) {
-  const { email } = useAuth();
-  if (!isDesignatedDemoAccount(email)) return null;
-
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-sm border border-dashed border-current px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider opacity-70",
-        className,
-      )}
-    >
-      Demo data
-    </span>
-  );
-}
-
 export function Shell({
   role,
   children,
@@ -790,10 +774,12 @@ export function Shell({
               </div>
               <AlertDialogDescription className="text-xs text-muted-foreground space-y-2 pt-1 text-left leading-relaxed">
                 <span className="block">
-                  This will clear demo repair tickets, quotes, parts requisitions, and audit logs. Balasaheb's 3 tractors are restored to Operational and Nagpur Service Centre depot stock is reset to the 5 canonical parts.
+                  This will clear demo repair tickets, quotes, parts requisitions, and audit logs.{" "}
+                  {"Balasaheb's 3 tractors are restored to Operational and Nagpur Service Centre depot stock is reset to the 5 canonical parts."}
                 </span>
                 <span className="block">
-                  Any newly created demo records will be removed. Real user data and other service centres are not affected.
+                  Any newly created demo records will be removed.{" "}
+                  {"Real user data and other service centres are not affected."}
                 </span>
                 <span className="block font-medium text-foreground">
                   Your demo account and login credentials will remain active.
